@@ -24,7 +24,7 @@ class DepartmentChatMessage(Base):
             "department": self.department,
             "sender_username": self.sender_username,
             "message_text": self.message_text,
-            "timestamp": self.timestamp.isoformat(),
+            "timestamp": self.timestamp.isoformat() + "Z",
         }
 
     def __repr__(self):

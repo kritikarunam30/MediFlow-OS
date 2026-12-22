@@ -2,9 +2,10 @@
 Appointment model for MediFlow OS
 """
 
-from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Text
+from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Index, Text, text
 from sqlalchemy.orm import relationship
-from datetime import datetime, date
+from datetime import datetime
+import clock
 from database.connection import Base
 
 
@@ -13,12 +14,24 @@ class Appointment(Base):
     Appointment model representing scheduled doctor-patient appointments
     """
     __tablename__ = "appointments"
+    # The database itself refuses a second live booking for a slot. Checking in
+    # Python first is not enough: two requests can both pass the check.
+    __table_args__ = (
+        Index(
+            "uq_appointment_live_slot",
+            "doctor_id",
+            "scheduled_time",
+            unique=True,
+            sqlite_where=text("status != 'Cancelled'"),
+            postgresql_where=text("status != 'Cancelled'"),
+        ),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
     patient_id = Column(Integer, ForeignKey("patients.id"), nullable=False, index=True)
     doctor_id = Column(Integer, ForeignKey("doctors.id"), nullable=False, index=True)
     scheduled_time = Column(DateTime, nullable=False, index=True)
-    status = Column(String, default="Scheduled")  # Scheduled, In Progress, Completed, Cancelled
+    status = Column(String, default="Scheduled", nullable=False)  # Scheduled, In Progress, Completed, Cancelled
     complaint = Column(Text)
     notes = Column(Text)
     created_at = Column(DateTime, default=datetime.utcnow)
@@ -41,7 +54,10 @@ class Appointment(Base):
         if not self.scheduled_time:
             return self.status
         
-        today = date.today()
+        if self.status == "Cancelled":
+            return "Cancelled"
+
+        today = clock.today()
         appointment_date = self.scheduled_time.date()
         
         # Show Active for today and future dates (if not manually completed/cancelled)
