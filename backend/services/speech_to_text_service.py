@@ -1,17 +1,15 @@
 import io
-import json
-from typing import Dict, List, Optional
+import logging
+from typing import Dict, List
 from ibm_watson import SpeechToTextV1
 from ibm_cloud_sdk_core.authenticators import IAMAuthenticator
 from openai import OpenAI
 
-try:
-    from config import config
-except ImportError:
-    import sys
-    import os
-    sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
-    from config import config
+from config import config
+
+logger = logging.getLogger(__name__)
+
+MAX_AUDIO_BYTES = 10 * 1024 * 1024
 
 
 class SpeechToTextService:
@@ -30,9 +28,9 @@ class SpeechToTextService:
                 authenticator = IAMAuthenticator(config.ibm_api_key)
                 self.speech_to_text = SpeechToTextV1(authenticator=authenticator)
                 self.speech_to_text.set_service_url(config.ibm_url)
-                print("Using IBM Watson Speech-to-Text")
+                logger.info("Using IBM Watson Speech-to-Text")
             except Exception as e:
-                print(f"Failed to initialize IBM Watson: {e}")
+                logger.warning("Failed to initialize IBM Watson: %s", type(e).__name__)
                 self.speech_to_text = None
         
         # Fall back to Grok / Groq if IBM is not configured or failed
@@ -52,14 +50,14 @@ class SpeechToTextService:
                         )
                         self.fallback_provider = "groq"
                     self.use_groq = True
-                    print(f"Using {self.fallback_provider.capitalize()} Speech-to-Text (fallback)")
+                    logger.info(f"Using {self.fallback_provider.capitalize()} Speech-to-Text (fallback)")
                 except Exception as e:
-                    print(f"Failed to initialize Grok/Groq: {e}")
+                    logger.warning("Failed to initialize Grok/Groq: %s", type(e).__name__)
                     raise ValueError("Neither IBM Watson nor Grok/Groq API credentials are properly configured")
             else:
                 raise ValueError("Neither IBM Watson nor Grok/Groq API credentials are configured")
     
-    def transcribe_audio_file(self, audio_file_path: str) -> Dict:
+    def transcribe_audio_file(self, audio_file_path: str, content_type: str = 'audio/wav') -> Dict:
         """
         Transcribe audio file with speaker diarization (IBM) or basic transcription (Grok/Groq)
         
@@ -73,16 +71,16 @@ class SpeechToTextService:
             if self.use_groq:
                 return self._transcribe_with_groq(audio_file_path)
             else:
-                return self._transcribe_with_ibm(audio_file_path)
+                return self._transcribe_with_ibm(audio_file_path, content_type)
         
         except Exception as e:
             if not self.use_groq and config.is_grok_configured():
-                print(f"IBM transcription failed, falling back to Grok/Groq: {e}")
+                logger.warning("IBM transcription failed, falling back to Grok/Groq: %s", type(e).__name__)
                 self.use_groq = True
                 if self.groq_client is None:
                     self._initialize_fallback_client()
                 return self._transcribe_with_groq(audio_file_path)
-            print(f"Error transcribing audio: {e}")
+            logger.warning("Error transcribing audio: %s", type(e).__name__)
             raise
 
     def _initialize_fallback_client(self):
@@ -100,12 +98,12 @@ class SpeechToTextService:
             )
             self.fallback_provider = "groq"
     
-    def _transcribe_with_ibm(self, audio_file_path: str) -> Dict:
+    def _transcribe_with_ibm(self, audio_file_path: str, content_type: str) -> Dict:
         """Transcribe using IBM Watson with speaker diarization"""
         with open(audio_file_path, 'rb') as audio_file:
             response = self.speech_to_text.recognize(
                 audio=audio_file,
-                content_type='audio/wav',
+                content_type=content_type,
                 speaker_labels=True,
                 timestamps=True,
                 word_confidence=True,
@@ -188,12 +186,12 @@ class SpeechToTextService:
         
         except Exception as e:
             if not self.use_groq and config.is_grok_configured():
-                print(f"IBM stream transcription failed, falling back to Grok/Groq: {e}")
+                logger.warning("IBM stream transcription failed, falling back to Grok/Groq: %s", type(e).__name__)
                 self.use_groq = True
                 if self.groq_client is None:
                     self._initialize_fallback_client()
                 return self._transcribe_with_groq(audio_chunk)
-            print(f"Error transcribing audio stream: {e}")
+            logger.warning("Error transcribing audio stream: %s", type(e).__name__)
             return {
                 "transcript": "",
                 "formatted_transcript": "",
@@ -262,7 +260,6 @@ class SpeechToTextService:
         
         for label in speaker_labels:
             speaker = label.get('speaker')
-            word = label.get('final', False)
             
             if speaker != current_speaker:
                 if current_text:
@@ -341,6 +338,3 @@ def get_speech_service() -> SpeechToTextService:
     if _speech_service is None:
         _speech_service = SpeechToTextService()
     return _speech_service
-
-
-# Made with Bob

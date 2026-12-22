@@ -1,156 +1,88 @@
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
-from typing import Dict
-import json
-import asyncio
+"""Records a consultation over a WebSocket and transcribes it when recording stops.
 
+Protocol: the first message must be {"token": "..."}; then binary audio; then
+{"command": "stop"}. The token is a message rather than part of the URL because
+URLs end up in server logs.
+"""
+
+import asyncio
+import json
+import logging
+
+from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
+from starlette.concurrency import run_in_threadpool
+
+import rate_limit
+from config import config
+from database.connection import SessionLocal
+from security import account_from_token
+from services.speech_to_text_service import MAX_AUDIO_BYTES, get_speech_service
+
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
-class WebSocketManager:
-    """Manage WebSocket connections for real-time transcription"""
-    
-    def __init__(self):
-        self.active_connections: Dict[str, WebSocket] = {}
-    
-    async def connect(self, websocket: WebSocket, client_id: str):
-        await websocket.accept()
-        self.active_connections[client_id] = websocket
-    
-    def disconnect(self, client_id: str):
-        if client_id in self.active_connections:
-            del self.active_connections[client_id]
-    
-    async def send_message(self, client_id: str, message: dict):
-        if client_id in self.active_connections:
-            await self.active_connections[client_id].send_json(message)
-
-
-manager = WebSocketManager()
-
-
-@router.websocket("/ws/scribe/{client_id}")
-async def websocket_scribe_endpoint(websocket: WebSocket, client_id: str):
-    """
-    WebSocket endpoint for real-time audio transcription
-    
-    Client sends: Binary audio chunks
-    Server sends: JSON messages with transcription updates
-    
-    Message format:
-    {
-        "type": "transcript_update",
-        "speaker": "Doctor" | "Patient",
-        "text": "transcribed text",
-        "is_final": true | false,
-        "timestamp": 123.45
-    }
-    """
-    await manager.connect(websocket, client_id)
-
-    async def safe_send_json(payload: dict) -> bool:
-        """Best-effort JSON send that no-ops if the socket is already closed."""
-        try:
-            if websocket.client_state.name == "DISCONNECTED":
-                return False
-            await websocket.send_json(payload)
-            return True
-        except Exception:
-            return False
-    
+def _authorise(message: str) -> None:
+    """Check the doctor's token and count the request against the AI limits."""
     try:
-        # Import services (lazy import to avoid startup errors if not configured)
+        token = json.loads(message)["token"]
+    except (ValueError, KeyError, TypeError):
+        raise HTTPException(401, "Please sign in again")
+    with SessionLocal() as db:
+        account = account_from_token(db, str(token))
+        if account.role != "doctor":
+            raise HTTPException(403, "Doctor access required")
+        rate_limit.count_ai_request(account)
+
+
+@router.websocket("/ws/scribe")
+async def websocket_scribe_endpoint(websocket: WebSocket):
+    await websocket.accept()
+
+    async def fail(message: str, code: int = 1008) -> None:
+        await websocket.send_json({"type": "error", "message": message})
+        await websocket.close(code)
+
+    try:
         try:
-            from config import config
-            from services.speech_to_text_service import get_speech_service
-            
-            if not config.is_speech_configured():
-                await safe_send_json({
-                    "type": "error",
-                    "message": "API keys not configured. Please set up .env file."
-                })
-                await websocket.close()
-                return
-            
-            speech_service = get_speech_service()
-        except Exception as e:
-            await safe_send_json({
-                "type": "error",
-                "message": f"Service initialization failed: {str(e)}"
-            })
-            await websocket.close()
-            return
-        
-        # Send ready message
-        await safe_send_json({
-            "type": "ready",
-            "message": "WebSocket connection established. Ready to receive audio."
-        })
-        
-        audio_buffer = bytearray()
-        
+            first = await asyncio.wait_for(websocket.receive_text(), timeout=10)
+            await run_in_threadpool(_authorise, first)
+        except HTTPException as error:
+            return await fail(str(error.detail))
+        except (asyncio.TimeoutError, KeyError):
+            return await fail("Please sign in again")
+
+        if not config.is_speech_configured():
+            return await fail("Audio transcription is not set up. Type the transcript instead.", 1011)
+        await websocket.send_json({"type": "ready"})
+
+        audio = bytearray()
         while True:
-            # Receive audio data from client
-            data = await websocket.receive()
-            
-            if "bytes" in data:
-                # Binary audio data
-                audio_buffer.extend(data["bytes"])
-            
-            elif "text" in data:
-                # Handle text commands
-                message = json.loads(data["text"])
-                command = message.get("command")
-                
-                if command == "stop":
-                    # Transcribe the complete recording as one media blob.
-                    if len(audio_buffer) > 0:
-                        try:
-                            result = speech_service.transcribe_audio_stream(
-                                bytes(audio_buffer),
-                                content_type="audio/webm"
-                            )
-
-                            if result.get("formatted_transcript"):
-                                await safe_send_json({
-                                    "type": "transcript_final",
-                                    "transcript": result["formatted_transcript"],
-                                    "speaker_segments": result.get("speaker_segments", [])
-                                })
-                        except Exception as e:
-                            await safe_send_json({
-                                "type": "error",
-                                "message": f"Final transcription error: {str(e)}"
-                            })
-                    
-                    await safe_send_json({
-                        "type": "stopped",
-                        "message": "Transcription stopped"
-                    })
+            message = await websocket.receive()
+            if message["type"] == "websocket.disconnect":
+                return
+            if message.get("bytes"):
+                audio.extend(message["bytes"])
+                if len(audio) > MAX_AUDIO_BYTES:
+                    return await fail("The recording is too long (10 MB limit)", 1009)
+            elif message.get("text"):
+                if json.loads(message["text"]).get("command") == "stop":
                     break
-                
-                elif command == "ping":
-                    await safe_send_json({
-                        "type": "pong"
-                    })
-    
+
+        # Transcription blocks, so keep it off the event loop that serves everyone else.
+        result = await run_in_threadpool(
+            lambda: get_speech_service().transcribe_audio_stream(bytes(audio), content_type="audio/webm")
+        ) if audio else {}
+        transcript = (result.get("formatted_transcript") or "").strip()
+        if not transcript:
+            return await fail("No speech could be transcribed. Try again or type the transcript.", 1011)
+        await websocket.send_json({"type": "transcript_final", "transcript": transcript})
+        await websocket.close()
     except WebSocketDisconnect:
-        manager.disconnect(client_id)
-    except RuntimeError as e:
-        # Starlette raises RuntimeError when receive() is called after disconnect.
-        if "disconnect message has been received" not in str(e).lower():
-            await safe_send_json({
-                "type": "error",
-                "message": f"WebSocket error: {str(e)}"
-            })
-        manager.disconnect(client_id)
-    except Exception as e:
-        await safe_send_json({
-            "type": "error",
-            "message": f"WebSocket error: {str(e)}"
-        })
-        manager.disconnect(client_id)
-    finally:
-        manager.disconnect(client_id)
-
-
-# Made with Bob
+        return
+    except Exception:
+        logger.exception("Scribe WebSocket failed")
+        try:
+            await fail("Transcription failed. Try again or type the transcript.", 1011)
+        except RuntimeError:
+            pass  # the browser has already gone
