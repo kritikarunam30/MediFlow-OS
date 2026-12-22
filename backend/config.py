@@ -1,4 +1,5 @@
 import os
+import secrets
 from pathlib import Path
 from dotenv import load_dotenv
 
@@ -51,7 +52,32 @@ class Config:
         self.twilio_whatsapp_number = _clean_env("TWILIO_WHATSAPP_NUMBER")
         
         # Application Configuration
-        self.environment = _clean_env("ENVIRONMENT") or "development"
+        self.environment = (_clean_env("ENVIRONMENT") or "development").lower()
+        self.is_production = self.environment == "production"
+        self.timezone = _clean_env("APP_TIMEZONE") or "Asia/Kolkata"
+        self.cors_origins = _parse_env_list("CORS_ORIGINS") or [
+            "http://localhost:5173",
+            "http://127.0.0.1:5173",
+        ]
+        if "*" in self.cors_origins:
+            raise RuntimeError("CORS_ORIGINS must list exact origins, not '*'")
+
+        # WhatsApp contacts real phone numbers, so it is off unless explicitly enabled.
+        self.whatsapp_enabled = (_clean_env("WHATSAPP_ENABLED") or "").lower() == "true"
+        self.whatsapp_webhook_url = _clean_env("WHATSAPP_WEBHOOK_URL")
+
+        # Login tokens
+        self.token_hours = int(_clean_env("TOKEN_HOURS") or 8)
+        self.secret_key = _clean_env("SECRET_KEY")
+        if self.is_production and len(self.secret_key or "") < 32:
+            raise RuntimeError("SECRET_KEY of at least 32 characters is required in production")
+        if not self.secret_key:
+            # Random per process: a forgotten key logs people out instead of
+            # leaving a guessable default that lets anyone forge a login.
+            self.secret_key = secrets.token_urlsafe(48)
+
+        # Upper bound on AI requests per day across all users (in-memory).
+        self.ai_daily_limit = int(_clean_env("AI_DAILY_LIMIT") or 200)
     
     def is_configured(self) -> bool:
         """Check if the app has the minimum AI configuration available"""
@@ -85,5 +111,3 @@ class Config:
 # Global config instance
 config = Config()
 
-
-# Made with Bob
