@@ -31,5 +31,3 @@ __all__ = [
     "DepartmentChatMessage",
     "Account",
 ]
-
-# Made with Bob

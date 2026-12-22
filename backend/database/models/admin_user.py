@@ -27,6 +27,3 @@ class AdminUser(Base):
 
     def __repr__(self):
         return f"<AdminUser(id={self.id}, username='{self.username}', department='{self.department}')>"
-
-
-# Made with Bob

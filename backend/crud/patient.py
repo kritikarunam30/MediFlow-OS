@@ -60,5 +60,3 @@ class CRUDPatient(CRUDBase[Patient]):
 
 # Create instance
 patient = CRUDPatient(Patient)
-
-# Made with Bob

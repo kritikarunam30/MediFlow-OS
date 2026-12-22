@@ -34,5 +34,3 @@ class CRUDQueue(CRUDBase[QueueEntry]):
 
 # Create instance
 queue = CRUDQueue(QueueEntry)
-
-# Made with Bob

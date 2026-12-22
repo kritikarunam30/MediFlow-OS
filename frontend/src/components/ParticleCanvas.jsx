@@ -151,5 +151,3 @@ const ParticleCanvas = () => {
 };
 
 export default ParticleCanvas;
-
-// Made with Bob

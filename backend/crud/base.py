@@ -131,5 +131,3 @@ class CRUDBase(Generic[ModelType]):
             Total count
         """
         return db.query(self.model).count()
-
-# Made with Bob

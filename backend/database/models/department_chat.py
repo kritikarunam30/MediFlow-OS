@@ -29,6 +29,3 @@ class DepartmentChatMessage(Base):
 
     def __repr__(self):
         return f"<DepartmentChatMessage(id={self.id}, department='{self.department}', sender='{self.sender_username}')>"
-
-
-# Made with Bob

@@ -41,5 +41,3 @@ class CRUDDepartment(CRUDBase[Department]):
 
 # Create instance
 department = CRUDDepartment(Department)
-
-# Made with Bob

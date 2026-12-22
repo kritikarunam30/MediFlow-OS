@@ -269,6 +269,3 @@ We're here to serve you! 🙏"""
 
 # Create global instance
 whatsapp_service = WhatsAppService()
-
-
-# Made with Bob

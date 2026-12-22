@@ -33,6 +33,3 @@ def get_by_username(db: Session, username: str):
 def get_by_department(db: Session, department: str):
     """Get admin user by department"""
     return db.query(AdminUser).filter(AdminUser.department == department).first()
-
-
-# Made with Bob

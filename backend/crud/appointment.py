@@ -168,5 +168,3 @@ class CRUDAppointment(CRUDBase[Appointment]):
 
 # Create instance
 appointment = CRUDAppointment(Appointment)
-
-# Made with Bob

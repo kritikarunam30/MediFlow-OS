@@ -76,6 +76,6 @@ Backend tests use a temporary SQLite database. Set `TEST_DATABASE_URL` to an emp
 - Speech recognition can invent words when a recording is silent or unclear, so transcripts need checking.
 - WhatsApp support is off by default because it messages real phones.
 
----
+## Contributors
 
-Made with Bob
+Built by [kritikarunam30](https://github.com/kritikarunam30) and [Ajay-phx7](https://github.com/Ajay-phx7).

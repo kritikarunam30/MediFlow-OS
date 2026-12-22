@@ -17,5 +17,3 @@ __all__ = [
     "appointment",
     "queue",
 ]
-
-# Made with Bob

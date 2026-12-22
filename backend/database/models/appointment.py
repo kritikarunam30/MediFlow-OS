@@ -92,5 +92,3 @@ class Appointment(Base):
             result["computed_status"] = self.get_computed_status()
         
         return result
-
-# Made with Bob

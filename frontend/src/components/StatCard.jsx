@@ -19,5 +19,3 @@ const StatCard = ({ label, value, icon: Icon, accent = "text-primary-container" 
 };
 
 export default StatCard;
-
-// Made with Bob
