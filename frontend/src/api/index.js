@@ -55,6 +55,9 @@ export const errorMessage = (error, fallback = "Something went wrong. Please try
 };
 
 export const login = (username, password) => api.post("/api/auth/login", { username, password });
+export const getDemo = () => api.get("/api/demo");
+export const demoLogin = (username) => api.post("/api/demo/login", { username });
+export const resetDemo = () => api.post("/api/demo/reset");
 export const signupPatient = (payload) => api.post("/api/auth/signup", payload);
 
 export const getAdminStats = () => api.get("/api/admin/stats");

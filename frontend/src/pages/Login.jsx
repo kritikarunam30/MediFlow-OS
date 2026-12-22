@@ -2,6 +2,7 @@ import { useContext, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 
 import { errorMessage, login } from "../api/index.js";
+import DemoLogin from "../components/DemoLogin.jsx";
 import PublicPage from "../components/PublicPage.jsx";
 import { AppContext } from "../context/AppContext.jsx";
 
@@ -50,7 +51,9 @@ const Login = ({ role }) => {
         <h1 className="font-headline-lg text-headline-lg text-primary mt-4">{copy.title} sign in</h1>
         <p className="text-on-surface-variant mt-3">{copy.text}</p>
 
-        <form onSubmit={handleSubmit} className="mt-8 space-y-5">
+        <DemoLogin role={role} className="mt-6 border-b border-outline-variant pb-6" />
+
+        <form onSubmit={handleSubmit} className="mt-6 space-y-5">
           <label className="block text-sm text-on-surface-variant">
             Username
             <input

@@ -1,11 +1,13 @@
 import { createContext, useCallback, useEffect, useMemo, useState } from "react";
 
-import { readSession, writeSession } from "../api/index.js";
+import { getDemo, readSession, writeSession } from "../api/index.js";
+import useLoad from "../hooks/useLoad.js";
 
 export const AppContext = createContext(null);
 
 export const AppProvider = ({ children }) => {
   const [session, setSession] = useState(readSession);
+  const demo = useLoad(getDemo);
 
   const signIn = useCallback((next) => {
     writeSession(next);
@@ -29,10 +31,13 @@ export const AppProvider = ({ children }) => {
       selectedDoctor: userFor("doctor"),
       selectedPatient: userFor("patient"),
       selectedAdmin: userFor("admin"),
+      canResetDemo: session?.user?.department === "Administration" && session.role === "admin",
+      isDemoSession: session?.demo === true,
+      demo,
       signIn,
       signOut,
     };
-  }, [session, signIn, signOut]);
+  }, [session, demo, signIn, signOut]);
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 };

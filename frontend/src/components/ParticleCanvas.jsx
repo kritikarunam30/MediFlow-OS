@@ -8,6 +8,7 @@ const ParticleCanvas = () => {
     if (!canvas) return;
 
     const ctx = canvas.getContext('2d');
+    if (!ctx) return undefined; // decoration only, so do without it
     let width, height, particles = [];
     const particleCount = 2000;
     const crossPoints = [];

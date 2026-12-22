@@ -8,7 +8,7 @@ import { AppContext } from "../../context/AppContext.jsx";
 
 const PatientSignup = () => {
   const navigate = useNavigate();
-  const { signIn } = useContext(AppContext);
+  const { demo, signIn } = useContext(AppContext);
   const [form, setForm] = useState(emptyPatient);
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -36,6 +36,7 @@ const PatientSignup = () => {
         <h1 className="font-headline-lg text-headline-lg text-primary mt-4">Create your patient profile</h1>
         <p className="text-on-surface-variant mt-4 leading-relaxed">
           This is a demonstration project. Please enter made-up details, not real medical information.
+          {demo.data?.enabled && " New profiles are erased when the demo data is rebuilt."}
         </p>
 
         <form onSubmit={handleSubmit} className="mt-8 grid gap-4 md:grid-cols-2">

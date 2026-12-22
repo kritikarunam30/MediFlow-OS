@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 
 import PatientFields, { emptyPatient } from "../../components/PatientFields.jsx";
 import Navbar from "../../components/Navbar.jsx";
+import { AppContext } from "../../context/AppContext.jsx";
 import { createAdminDoctor, createAdminPatient, errorMessage, getAdminDepartments } from "../../api/index.js";
 
 const emptyDoctor = {
@@ -14,6 +15,7 @@ const emptyDoctor = {
 };
 
 const CreateAccount = () => {
+  const { isDemoSession } = useContext(AppContext);
   const [activeTab, setActiveTab] = useState("patient");
   const [departments, setDepartments] = useState([]);
   const [patientForm, setPatientForm] = useState(emptyPatient);
@@ -87,6 +89,11 @@ const CreateAccount = () => {
     <div className="space-y-8">
       <Navbar title="Create Account" subtitle="Admin-only account creation" />
 
+      {isDemoSession && (
+        <p className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          Creating accounts is turned off in the demo. The forms are shown so you can see how they work.
+        </p>
+      )}
       {error && (
         <div className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-600">
           {error}
@@ -124,6 +131,7 @@ const CreateAccount = () => {
           </button>
         </div>
 
+        <fieldset disabled={isDemoSession} className="min-w-0 disabled:opacity-60">
         {activeTab === "patient" ? (
           <form onSubmit={submitPatient} className="mt-6 grid gap-4 md:grid-cols-2">
             <PatientFields
@@ -225,6 +233,7 @@ const CreateAccount = () => {
             </div>
           </form>
         )}
+        </fieldset>
       </div>
     </div>
   );

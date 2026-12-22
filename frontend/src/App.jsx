@@ -1,4 +1,4 @@
-import { lazy, Suspense, useContext } from "react";
+import { lazy, Suspense, useContext, useState } from "react";
 import { Navigate, Outlet, Route, Routes, useNavigate } from "react-router-dom";
 import {
   CalendarCheck,
@@ -15,6 +15,7 @@ import {
   Users,
 } from "lucide-react";
 
+import DemoBar from "./components/DemoBar.jsx";
 import Sidebar from "./components/Sidebar.jsx";
 import Home from "./pages/Home.jsx";
 import AdminDashboard from "./pages/admin/AdminDashboard.jsx";
@@ -86,6 +87,7 @@ const patientItems = [
 
 const App = () => {
   const { selectedAdmin } = useContext(AppContext);
+  const [resets, setResets] = useState(0);
   const canCreateAccounts = selectedAdmin?.department === "Administration";
 
   const adminItems = [
@@ -114,7 +116,10 @@ const App = () => {
   }
 
   return (
-    <Routes>
+    <>
+    <DemoBar onReset={() => setResets((count) => count + 1)} />
+    {/* A new key reopens the current screen, so it loads the rebuilt data. */}
+    <Routes key={resets}>
       <Route path="/" element={<Home />} />
 
       <Route path="/admin/login" element={<Login key="admin" role="admin" />} />
@@ -163,6 +168,7 @@ const App = () => {
 
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    </>
   );
 };
 

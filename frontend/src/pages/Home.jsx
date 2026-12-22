@@ -1,4 +1,5 @@
 import { useNavigate } from "react-router-dom";
+import DemoLogin from "../components/DemoLogin.jsx";
 import ParticleCanvas from "../components/ParticleCanvas.jsx";
 
 const WORKSPACE_CARDS = [
@@ -45,7 +46,7 @@ const Home = () => {
       {/* TopAppBar */}
       <header
         id="main-header"
-        className="sticky top-0 z-50 flex justify-between items-center w-full px-6 md:px-margin-desktop py-4 bg-surface-bright border-b border-white/5"
+        className="relative z-10 flex justify-between items-center w-full px-6 md:px-margin-desktop py-4 bg-surface-bright border-b border-white/5"
       >
         <div className="font-display-lg text-[24px] md:text-display-lg font-bold text-primary tracking-tighter">
           MediFlow OS
@@ -67,6 +68,8 @@ const Home = () => {
             fictional data only and is not for real medical use.
           </p>
         </section>
+
+        <DemoLogin className="relative mb-8 w-full max-w-5xl text-center" />
 
         {/* Workspace Selection UI (Curved Glassmorphic Cards) */}
         <section className="grid grid-cols-1 md:grid-cols-3 gap-gutter items-stretch w-full max-w-5xl">

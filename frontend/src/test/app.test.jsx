@@ -11,6 +11,15 @@ const doctorSession = { token: "t", role: "doctor", user: { id: 1, name: "Dr. Te
 const adminSession = (department) => ({ token: "t", role: "admin", user: { id: 1, username: "a", department } });
 const patients = [{ id: 7, name: "Asha Test", age: 40, visit_history: 1, summary: {} }];
 
+const DEMO_OFF = { enabled: false, accounts: [] };
+const DEMO_ON = {
+  enabled: true,
+  accounts: [
+    { username: "dr.test", role: "doctor", label: "Doctor", description: "Dr. Test" },
+    { username: "admin.test", role: "admin", label: "Admin", description: "Administration" },
+  ],
+};
+
 let routes; // "METHOD /path" -> data, or a function that may throw
 let sent;
 
@@ -22,7 +31,7 @@ beforeEach(() => {
   api.defaults.adapter = async (config) => {
     const key = `${config.method.toUpperCase()} ${config.url}`;
     sent.push({ key, auth: config.headers.Authorization, body: config.data && JSON.parse(config.data) });
-    const answer = routes[key];
+    const answer = routes[key] ?? (key === "GET /api/demo" ? DEMO_OFF : undefined);
     if (answer === undefined) throw httpError(404, `No mock for ${key}`);
     return { data: typeof answer === "function" ? answer() : answer, status: 200, headers: {}, config };
   };
@@ -41,7 +50,7 @@ describe("signing in", () => {
   it.each(["admin", "doctor", "patient"])("asks for a login before showing the %s area", async (role) => {
     open(`/${role}`);
     expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
-    expect(sent).toEqual([]);
+    expect(sent.map((request) => request.key)).toEqual(["GET /api/demo"]);
   });
 
   it("goes to the area of the account, not of the page used", async () => {
@@ -141,5 +150,81 @@ describe("AI Scribe", () => {
       expect(saved.body).toMatchObject({ patient_id: 7, soap_notes: "PLAN: rest" });
       expect(saved.auth).toBe("Bearer t");
     });
+  });
+});
+
+describe("demo mode", () => {
+  it("labels the data as fictional and signs in with one click", async () => {
+    routes = {
+      "GET /api/demo": DEMO_ON,
+      "POST /api/demo/login": { ...doctorSession, demo: true },
+      "GET /api/doctor/patients": { patients },
+    };
+    open("/");
+    expect(screen.getByText("Demo: fictional data")).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: /Open as Doctor/ }));
+    expect(await screen.findByRole("heading", { name: "Doctor Dashboard" })).toBeInTheDocument();
+    expect(sent.find((r) => r.key === "POST /api/demo/login").body).toEqual({ username: "dr.test" });
+    expect(screen.getByText("Demo: fictional data")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reset demo data" })).toBeNull();
+  });
+
+  it("offers only the matching accounts on each sign-in page", async () => {
+    routes = { "GET /api/demo": DEMO_ON };
+    open("/doctor/login");
+    expect(await screen.findByRole("button", { name: /Open as Doctor/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Open as Admin/ })).toBeNull();
+  });
+
+  it("shows no demo label or buttons when the server has it turned off", async () => {
+    open("/");
+    await waitFor(() => expect(screen.queryByText("Demo: fictional data")).toBeNull());
+    expect(screen.queryByText(/Try the demo/)).toBeNull();
+  });
+
+  it("keeps the label and offers a retry when the server cannot be reached", async () => {
+    let up = false;
+    routes = { "GET /api/demo": () => { if (!up) throw new Error("network"); return DEMO_ON; } };
+    open("/");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Cannot reach the server");
+    expect(screen.getByText("Demo: fictional data")).toBeInTheDocument();
+    up = true;
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("button", { name: /Open as Doctor/ })).toBeInTheDocument();
+  });
+
+  it("resets after confirmation, keeps the admin signed in and reloads the screen", async () => {
+    writeSession({ ...adminSession("Administration"), demo: true });
+    let queue = [];
+    routes = {
+      "GET /api/demo": DEMO_ON,
+      "GET /api/admin/emergency/alerts": { alerts: [] },
+      "GET /api/admin/queue": () => ({ queue }),
+      "POST /api/demo/reset": { ...adminSession("Administration"), token: "new", demo: true },
+    };
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    open("/admin/queue");
+    const button = await screen.findByRole("button", { name: "Reset demo data" });
+    await userEvent.click(button);
+    expect(sent.some((r) => r.key === "POST /api/demo/reset")).toBe(false);
+
+    confirm.mockReturnValue(true);
+    queue = [{ id: 1, name: "Restored Person", token_no: "T-001", department: "OPD", wait_time: 5, status: "Waiting" }];
+    await userEvent.click(button);
+    expect(await screen.findByText("The demo data was reset.")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Mark Done" })).toBeInTheDocument();
+    expect(readSession().token).toBe("new");
+  });
+
+  it("does not let a demo admin submit the account form", async () => {
+    writeSession({ ...adminSession("Administration"), demo: true });
+    routes = {
+      "GET /api/demo": DEMO_ON,
+      "GET /api/admin/emergency/alerts": { alerts: [] },
+      "GET /api/admin/departments": { departments: [] },
+    };
+    open("/admin/create-account");
+    expect(await screen.findByText(/turned off in the demo/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Create patient" })).toBeDisabled();
   });
 });
