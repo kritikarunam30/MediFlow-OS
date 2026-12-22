@@ -42,6 +42,10 @@ class LoginRequest(Body):
     password: Annotated[str, StringConstraints(max_length=128)]
 
 
+class DemoLogin(Body):
+    username: Annotated[str, StringConstraints(max_length=120)]
+
+
 class NewPatient(Body):
     username: Username
     password: Password

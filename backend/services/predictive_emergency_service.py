@@ -95,3 +95,7 @@ class PredictiveEmergencyService:
     def acknowledge_alert(patient_id: int):
         PredictiveEmergencyService._acknowledged_alerts.add(patient_id)
         return {"success": True, "message": "Alert acknowledged"}
+
+    @staticmethod
+    def reset():
+        PredictiveEmergencyService._acknowledged_alerts.clear()

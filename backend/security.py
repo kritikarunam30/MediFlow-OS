@@ -50,10 +50,25 @@ def authenticate(db: Session, username: str, password: str) -> Account | None:
     return account if account and matches and account.is_active else None
 
 
-def create_token(account: Account) -> str:
+def _password_version(account: Account) -> str:
+    """Changes whenever the password hash does, which ends every older session.
+
+    Resetting the demo can also give an old account's id to somebody new, and this
+    stops a token from before the reset from opening the new person's account.
+    """
+    return hashlib.sha256(account.password_hash.encode()).hexdigest()[:16]
+
+
+def create_token(account: Account, demo: bool = False) -> str:
     now = datetime.now(timezone.utc)
     return jwt.encode(
-        {"sub": str(account.id), "iat": now, "exp": now + timedelta(hours=config.token_hours)},
+        {
+            "sub": str(account.id),
+            "iat": now,
+            "exp": now + timedelta(hours=config.token_hours),
+            "ver": _password_version(account),
+            "demo": demo,
+        },
         config.secret_key,
         algorithm=_ALGORITHM,
     )
@@ -62,13 +77,20 @@ def create_token(account: Account) -> str:
 def account_from_token(db: Session, token: str) -> Account:
     try:
         payload = jwt.decode(
-            token, config.secret_key, algorithms=[_ALGORITHM], options={"require": ["exp", "sub"]}
+            token, config.secret_key, algorithms=[_ALGORITHM], options={"require": ["exp", "sub", "ver"]}
         )
         account = db.get(Account, int(payload["sub"]))
     except (jwt.PyJWTError, ValueError):
         account = None
-    if account is None or not account.is_active:
+    demo = account is not None and payload.get("demo") is True
+    if (
+        account is None
+        or not account.is_active
+        or payload["ver"] != _password_version(account)
+        or (demo and not config.demo_mode)
+    ):
         raise HTTPException(401, "Please sign in again", headers={"WWW-Authenticate": "Bearer"})
+    account.is_demo = demo
     return account
 
 
@@ -104,3 +126,9 @@ def require_admin(*departments: str):
         return account.admin
 
     return check
+
+
+def not_in_demo(account: Account = Depends(current_account)) -> None:
+    """Refuse one-click demo visitors, who are strangers sharing one account."""
+    if account.is_demo:
+        raise HTTPException(403, "This is turned off in the demo")
