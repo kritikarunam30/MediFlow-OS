@@ -1,154 +1,80 @@
 # MediFlow OS
 
-MediFlow OS is a full-stack hospital management platform with role-based dashboards, appointment workflows, live department monitoring, and an AI-powered medical scribe.
+A hospital management demo with separate workspaces for admins, doctors and patients: appointments, a waiting queue, consultation notes and an AI-assisted scribe.
 
-## Overview
+This is a demonstration project. It uses fictional data only, makes no claim of regulatory compliance and is not for real medical use.
 
-The app is organized around three user roles:
+## What works
 
-- Admin / Reception: operational dashboard, queue tracking, surge forecasting, department chat, and emergency monitoring.
-- Doctor: patient roster, appointment management, and AI scribe tools for consultation documentation.
-- Patient: dashboard, doctor browsing, slot lookup, appointment booking, and health reports.
+**Patients** sign up, book, reschedule and cancel appointments, and view their health report.
 
-Authentication is selection-based rather than password-based. Users pick an account to enter the app, and the frontend stores the active role and selected user in local storage for API requests.
+**Doctors** see a calendar and the records of patients who have an appointment with them, update appointment status, and use the AI Scribe.
 
-## Key Features
+**Admins** manage the waiting queue, chat between departments and view a demand forecast. Creating accounts is limited to the Administration department, and the medicine list to Pharmacy.
 
-### Admin / Reception
+**AI Scribe** drafts SOAP notes from typed text, an uploaded audio file or a recording. The recording is transcribed after it is stopped. Notes are saved to the patient's record only after the doctor reviews and approves them. If no AI provider is available, it opens a blank template and says so.
 
-- Dashboard summary with live operational stats.
-- Queue management for waiting patients.
-- Surge forecasting for upcoming demand.
-- Live resource monitoring across departments.
-- Department chat for coordination between teams.
-- Emergency control views backed by emergency mock data.
+## What is simulated
 
-### Doctor
+These screens are labelled in the app:
 
-- Doctor dashboard with patient and appointment context.
-- Comprehensive patient list for the selected doctor.
-- Appointment status updates and date-range appointment views.
-- AI Scribe for generating SOAP notes and prescriptions from text or audio.
-- Audio transcription via microphone streaming or uploaded files.
-- Real-time transcript updates over WebSocket.
+- Emergency alerts, contacts, incidents and vitals are sample data. Risk scores come from fixed rules, and nobody is contacted.
+- The surge forecast is a real Prophet time-series model trained on generated patient counts, not hospital data.
+- The medicine list is a fixed sample.
 
-### Patient
+Department patient counts and wait times come from the seed script.
 
-- Patient dashboard with personal care information.
-- Browse available doctors.
-- Check available appointment slots.
-- Book appointments.
-- View health reports and appointment history.
+## Stack
 
-### AI Medical Scribe
+- Frontend: React 18, React Router, Vite, Tailwind CSS
+- Backend: FastAPI, SQLAlchemy, Alembic; SQLite locally, Postgres supported
+- AI: Google Gemini for notes; Groq Whisper or IBM Watson for transcription; Prophet for the forecast
 
-- Live microphone capture with pause and resume.
-- Recording timer and local audio upload support.
-- Real-time transcription over WebSocket.
-- SOAP note and prescription generation from consultation transcripts.
-- IBM Watson Speech-to-Text as the primary transcription path.
-- Grok/Groq fallback transcription when IBM is unavailable.
-- Google Gemini-based medical note generation with API key rotation and quota backoff.
+## Run it locally
 
-
-## Tech Stack
-
-- Frontend: React 18, React Router, Vite, Tailwind CSS, Lucide icons.
-- Backend: FastAPI, SQLAlchemy, WebSockets.
-- AI: IBM Watson Speech-to-Text, Grok/Groq fallback, Google Gemini.
-- Storage: Database-backed demo data and local mock datasets.
-
-## Project Structure
-
-```
-backend/
-	main.py, config.py, requirements.txt
-	routers/          # Auth, admin, doctor, patient, websocket endpoints
-	services/         # Business logic, AI integration, appointment handling
-	crud/             # Database access helpers
-	database/         # Models and DB connection
-	mock_data/        # Demo emergency and fallback datasets
-
-frontend/
-	src/
-		pages/          # Admin, Doctor, Patient screens
-		components/     # Shared UI components
-		api/            # Axios client and endpoint wrappers
-```
-
-## Quick Start
-
-### Backend
+Needs Python 3.11 and Node 22 or later.
 
 ```bash
 cd backend
+python -m venv venv
+source venv/bin/activate        # Windows: venv\Scripts\activate
 pip install -r requirements.txt
+cp .env.example .env            # optional: add AI keys
+alembic upgrade head            # create the tables
+python scripts/seed.py          # add fictional data; prints the usernames and password
 uvicorn main:app --reload
 ```
 
-### Frontend
-
 ```bash
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
-Open http://localhost:5173 after both services are running.
+Open http://localhost:5173. The API reference is at http://localhost:8000/docs. Run `python scripts/seed.py --reset` to start over with fresh data.
 
-### AI Configuration
+## Tests
 
-If you want the transcription and AI generation paths to use live providers, set the required API keys in the backend environment. When keys are missing, the app falls back to mock or degraded behavior where possible.
+```bash
+cd backend && pip install -r requirements-dev.txt && ruff check . && pytest
+cd frontend && npm run lint && npm test && npm run build
+```
 
-## API Surface
+Backend tests use a temporary SQLite database. Set `TEST_DATABASE_URL` to an empty Postgres database to run them there.
 
-### Authentication
+## Access rules
 
-- `GET /api/auth/admins` and `GET /api/auth/admins/{id}`
-- `GET /api/auth/doctors` and `GET /api/auth/doctors/{id}`
-- `GET /api/auth/patients` and `GET /api/auth/patients/{id}`
+- Passwords are hashed with scrypt, and login returns a signed token that lasts 8 hours.
+- The server takes the user's identity from the token, never from an ID sent by the browser, and checks the role on every request.
+- A doctor can open only the records of patients with a non-cancelled appointment with them.
+- A unique database index stops two people from booking the same slot.
 
-### Admin
+## Known limitations
 
-- `GET /api/admin/stats`
-- `GET /api/admin/queue`
-- `GET /api/admin/surge-forecast`
-- `GET /api/admin/live-map`
-- `GET /api/admin/chat/all`
-- `GET /api/admin/chat/{department}`
-- `POST /api/admin/chat`
-
-### Doctor
-
-- `GET /api/doctor/dashboard`
-- `GET /api/doctor/patients`
-- `GET /api/doctor/patient`
-- `GET /api/doctor/appointments-by-status`
-- `GET /api/doctor/appointments-range`
-- `PUT /api/doctor/appointment/{appointment_id}/status`
-- `POST /api/doctor/appointment/{appointment_id}/toggle-completion`
-- `POST /api/doctor/scribe`
-- `POST /api/doctor/scribe/audio`
-
-### Patient
-
-- `GET /api/patient/dashboard`
-- `GET /api/patient/health-report`
-- `GET /api/patient/doctors`
-- `GET /api/patient/available-slots`
-- `POST /api/patient/book-appointment`
-- `GET /api/patient/appointments`
-
-### WebSocket
-
-- `WS /api/ws/scribe/{client_id}` for real-time audio streaming and transcript updates.
-
-## Notes
-
-- The app is database-backed, but login is still a selection flow rather than a secure password system.
-- AI features can run in fallback mode when live provider keys are missing.
-- CORS is configured for `http://localhost:5173`.
-- Microphone access requires HTTPS in production.
+- Rate limits and the daily AI cap are kept in memory, so they reset on restart and assume one server process.
+- Signing out clears the token from the browser. There is no server-side revocation or password reset.
+- Speech recognition can invent words when a recording is silent or unclear, so transcripts need checking.
+- WhatsApp support is off by default because it messages real phones.
 
 ---
 
