@@ -63,7 +63,9 @@ class Config:
             raise RuntimeError("CORS_ORIGINS must list exact origins, not '*'")
 
         # WhatsApp contacts real phone numbers, so it is off unless explicitly enabled.
-        self.whatsapp_enabled = (_clean_env("WHATSAPP_ENABLED") or "").lower() == "true"
+        # A public demo must never contact anyone, whatever the other setting says.
+        self.demo_mode = (_clean_env("DEMO_MODE") or "").lower() == "true"
+        self.whatsapp_enabled = not self.demo_mode and (_clean_env("WHATSAPP_ENABLED") or "").lower() == "true"
         self.whatsapp_webhook_url = _clean_env("WHATSAPP_WEBHOOK_URL")
 
         # Login tokens
@@ -75,6 +77,11 @@ class Config:
             # Random per process: a forgotten key logs people out instead of
             # leaving a guessable default that lets anyone forge a login.
             self.secret_key = secrets.token_urlsafe(48)
+
+        # Password of every seeded account. Empty means a random one.
+        self.seed_password = _clean_env("SEED_PASSWORD") or None
+        if self.seed_password and len(self.seed_password) < 8:
+            raise RuntimeError("SEED_PASSWORD must be at least 8 characters")
 
         # Upper bound on AI requests per day across all users (in-memory).
         self.ai_daily_limit = int(_clean_env("AI_DAILY_LIMIT") or 200)

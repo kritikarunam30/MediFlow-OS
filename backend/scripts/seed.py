@@ -8,7 +8,6 @@ Passwords come from SEED_PASSWORD, or a random one is generated and printed once
 """
 
 import argparse
-import os
 import secrets
 import sys
 from datetime import date, datetime, time, timedelta
@@ -40,32 +39,97 @@ ADMINS = [
     ("admin.main", "Administration"), ("admin.pharmacy", "Pharmacy"),
     ("admin.radiology", "Radiology"), ("admin.ward", "General Ward"),
 ]
-# username, name, born, blood, allergies, doctor index, condition, medicine, dose, (lab, old, new, unit), notes
+# username, name, born, blood group, allergies, doctor index, condition, (measurement, unit), visits.
+# A visit is: days ago, measured value, medicine, dose, what the patient said, plan.
 PATIENTS = [
-    ("lakshmi", "Lakshmi Narayanan", date(1964, 3, 12), "B+", "Penicillin", 0, "Hypertension",
-     "Amlodipine", "5 mg once daily", ("Systolic BP", "158", "138", "mmHg"),
-     "Home readings have come down since the last visit. Occasional ankle swelling in the evenings."),
-    ("imran", "Imran Qureshi", date(1971, 8, 25), "O+", None, 0, "Raised cholesterol",
-     "Atorvastatin", "20 mg at night", ("LDL cholesterol", "164", "118", "mg/dL"),
-     "Walking 30 minutes most days. No muscle pain reported."),
-    ("kavya", "Kavya Subramaniam", date(1995, 11, 2), "A+", None, 1, "Ankle sprain",
-     "Paracetamol", "500 mg when needed", ("Pain score", "7", "3", "/10"),
-     "Swelling has reduced. Able to walk without support, mild pain on stairs."),
-    ("harish", "Harish Patil", date(1958, 6, 18), "AB+", "Sulfa drugs", 1, "Knee osteoarthritis",
-     "Paracetamol", "650 mg twice daily", ("Knee flexion", "95", "110", "degrees"),
-     "Physiotherapy attended twice a week. Morning stiffness lasts about ten minutes."),
-    ("ananya", "Ananya Bose", date(2017, 1, 30), "O-", "Peanuts", 2, "Mild asthma",
-     "Salbutamol inhaler", "2 puffs when needed", ("Peak flow", "160", "190", "L/min"),
-     "Night cough has settled. Parent shown spacer technique again."),
-    ("vihaan", "Vihaan Chatterjee", date(2019, 9, 9), "A-", None, 2, "Iron deficiency",
-     "Iron syrup", "5 ml once daily", ("Haemoglobin", "9.8", "11.4", "g/dL"),
-     "Eating better according to parent. Mild constipation since starting syrup."),
-    ("sunita", "Sunita Jadhav", date(1979, 12, 5), "B-", None, 3, "Type 2 diabetes",
-     "Metformin", "500 mg twice daily", ("HbA1c", "8.1", "7.2", "%"),
-     "Checking sugar at home three times a week. Feet examined, no wounds."),
-    ("joseph", "Joseph Fernandes", date(1988, 4, 21), "O+", "Dust", 3, "Seasonal allergy",
-     "Cetirizine", "10 mg at night", ("Eosinophils", "7.5", "5.1", "%"),
-     "Sneezing mostly in the morning. Slight drowsiness after the tablet."),
+    ("lakshmi", "Lakshmi Narayanan", date(1964, 3, 12), "B+", "Penicillin", 0, "Hypertension", ("Systolic BP", "mmHg"), [
+        (180, "158", "Amlodipine", "2.5 mg once daily",
+         "Headaches on and off for a month. A health camp found a high reading.",
+         "Start Amlodipine 2.5 mg once daily. Keep a home blood pressure diary. Reduce salt."),
+        (90, "148", "Amlodipine", "5 mg once daily",
+         "Headaches are less frequent. Home readings are still around 150.",
+         "Increase Amlodipine to 5 mg once daily. Bring the diary to the next visit."),
+        (21, "138", "Amlodipine", "5 mg once daily",
+         "Home readings have come down since the last visit. Occasional ankle swelling in the evenings.",
+         "Continue Amlodipine 5 mg once daily. Check the ankle swelling at the next visit."),
+    ]),
+    ("imran", "Imran Qureshi", date(1971, 8, 25), "O+", None, 0, "Raised cholesterol", ("LDL cholesterol", "mg/dL"), [
+        (182, "164", "Atorvastatin", "10 mg at night",
+         "No symptoms. Found in a routine office check. Desk job with little exercise.",
+         "Start Atorvastatin 10 mg at night. Begin walking daily."),
+        (92, "139", "Atorvastatin", "20 mg at night",
+         "Taking the tablet regularly. Walking about twice a week.",
+         "Increase Atorvastatin to 20 mg at night. Aim for five walks a week."),
+        (22, "118", "Atorvastatin", "20 mg at night",
+         "Walking 30 minutes most days. No muscle pain reported.",
+         "Continue Atorvastatin 20 mg at night. Repeat the lipid test in three months."),
+    ]),
+    ("kavya", "Kavya Subramaniam", date(1995, 11, 2), "A+", None, 1, "Ankle sprain", ("Pain score", "/10"), [
+        (37, "7", "Paracetamol", "500 mg three times daily",
+         "Twisted the right ankle on the stairs the evening before. X-ray shows no fracture.",
+         "Rest, ice and an ankle support. Paracetamol 500 mg three times daily for five days."),
+        (29, "5", "Paracetamol", "500 mg when needed",
+         "Swelling is going down. Using the support and a walking stick.",
+         "Paracetamol 500 mg only when needed. Start gentle ankle exercises."),
+        (15, "3", "Paracetamol", "500 mg when needed",
+         "Swelling has reduced. Able to walk without support, mild pain on stairs.",
+         "Continue exercises. Avoid running until the next visit."),
+    ]),
+    ("harish", "Harish Patil", date(1958, 6, 18), "AB+", "Sulfa drugs", 1, "Knee osteoarthritis", ("Knee flexion", "degrees"), [
+        (185, "95", "Paracetamol", "650 mg twice daily",
+         "Left knee pain for a year, worse when climbing stairs. Finds it hard to sit on the floor.",
+         "Paracetamol 650 mg twice daily. Refer to physiotherapy."),
+        (95, "102", "Paracetamol", "650 mg twice daily",
+         "Started physiotherapy once a week. Can walk to the market again.",
+         "Continue Paracetamol. Increase physiotherapy to twice a week."),
+        (24, "110", "Paracetamol", "650 mg twice daily",
+         "Physiotherapy attended twice a week. Morning stiffness lasts about ten minutes.",
+         "Continue the same plan. Review the need for daily tablets at the next visit."),
+    ]),
+    ("ananya", "Ananya Bose", date(2017, 1, 30), "O-", "Peanuts", 2, "Mild asthma", ("Peak flow", "L/min"), [
+        (186, "160", "Salbutamol inhaler", "2 puffs when needed",
+         "Night cough for three weeks, worse after running. Parent reports dust from building work nearby.",
+         "Salbutamol inhaler, 2 puffs when needed, with a spacer. Keep a symptom diary."),
+        (96, "175", "Salbutamol inhaler", "2 puffs when needed",
+         "Coughing at night once or twice a week. Spacer was not being used every time.",
+         "Spacer technique shown to parent. Continue the symptom diary."),
+        (25, "190", "Salbutamol inhaler", "2 puffs when needed",
+         "Night cough has settled. Parent shown spacer technique again.",
+         "Continue the inhaler when needed. Carry it to school sports."),
+    ]),
+    ("vihaan", "Vihaan Chatterjee", date(2019, 9, 9), "A-", None, 2, "Iron deficiency", ("Haemoglobin", "g/dL"), [
+        (187, "9.8", "Iron syrup", "2.5 ml once daily",
+         "Tired after playschool and a poor appetite. Drinks a lot of milk and eats little else.",
+         "Start iron syrup 2.5 ml once daily. Diet advice given."),
+        (97, "10.6", "Iron syrup", "5 ml once daily",
+         "More active at home. Some doses were missed during travel.",
+         "Increase iron syrup to 5 ml once daily. Give it with fruit juice."),
+        (26, "11.4", "Iron syrup", "5 ml once daily",
+         "Eating better according to parent. Mild constipation since the syrup was increased.",
+         "Continue iron syrup 5 ml once daily. More fluids and fruit. Repeat the blood test in two months."),
+    ]),
+    ("sunita", "Sunita Jadhav", date(1979, 12, 5), "B-", None, 3, "Type 2 diabetes", ("HbA1c", "%"), [
+        (188, "8.1", "Metformin", "500 mg once daily",
+         "Increased thirst for two months. Mother and brother also have diabetes.",
+         "Start Metformin 500 mg once daily with food. Diet advice given. Eye check requested."),
+        (98, "7.6", "Metformin", "500 mg twice daily",
+         "Mild stomach upset in the first week, now settled. Eye check was normal.",
+         "Increase Metformin to 500 mg twice daily. Check sugar at home."),
+        (27, "7.2", "Metformin", "500 mg twice daily",
+         "Checking sugar at home three times a week. Feet examined, no wounds.",
+         "Continue Metformin 500 mg twice daily. Repeat HbA1c in three months."),
+    ]),
+    ("joseph", "Joseph Fernandes", date(1988, 4, 21), "O+", "Dust", 3, "Seasonal allergy", ("Eosinophils", "%"), [
+        (189, "7.5", "Cetirizine", "10 mg in the morning",
+         "Sneezing and itchy eyes for two weeks. Happens every year at this time.",
+         "Cetirizine 10 mg in the morning. Use a mask on dusty days."),
+        (99, "6.2", "Cetirizine", "10 mg at night",
+         "Sneezing is less often. Feels sleepy at work after the morning tablet.",
+         "Move Cetirizine to night time."),
+        (28, "5.1", "Cetirizine", "10 mg at night",
+         "Sneezing mostly in the morning. Slight drowsiness after the tablet.",
+         "Continue Cetirizine 10 mg at night when symptoms return."),
+    ]),
 ]
 CHAT = [
     ("Pharmacy", "admin.pharmacy", "Antibiotic restock arrives at 11 AM."),
@@ -80,7 +144,15 @@ def next_weekday(day: date, step: int = 1) -> date:
     return day
 
 
+def clear(db) -> None:
+    """Delete every row. Not committed, so a failure before the next commit loses nothing."""
+    db.expunge_all()
+    for table in reversed(Base.metadata.sorted_tables):
+        db.execute(table.delete())
+
+
 def seed(db, password: str) -> None:
+    """Add the fictional people and commit."""
     now, today = clock.now(), clock.today()
     # One hash for all: they share one password, and hashing is deliberately slow.
     hashed = hash_password(password)
@@ -97,7 +169,7 @@ def seed(db, password: str) -> None:
     db.add_all(Account(username=a.username, password_hash=hashed, role="admin", admin=a) for a in admins)
 
     patients = []
-    for i, (user, name, born, blood, allergies, doc, condition, drug, dose, lab, note) in enumerate(PATIENTS):
+    for i, (user, name, born, blood, allergies, doc, condition, (test, unit), visits) in enumerate(PATIENTS):
         doctor = doctors[doc]
         p = Patient(
             name=name, date_of_birth=born, age=age_on(born, today), blood_group=blood, allergies=allergies,
@@ -106,24 +178,32 @@ def seed(db, password: str) -> None:
         patients.append(p)
         db.add(Account(username=user, password_hash=hashed, role="patient", patient=p))
 
-        older = next_weekday(today - timedelta(days=90 + i), -1)
-        recent = next_weekday(today - timedelta(days=21 + i), -1)
-        db.add_all([
-            MedicalRecord(patient=p, diagnosis=condition, diagnosis_date=older, notes="Diagnosed at first visit."),
-            Medication(patient=p, medication_name=drug, dosage=dose, is_active=True, started_date=older),
-            LabResult(patient=p, test_name=lab[0], value=lab[1], unit=lab[3], test_date=older),
-            LabResult(patient=p, test_name=lab[0], value=lab[2], unit=lab[3], test_date=recent),
-            Vaccination(patient=p, vaccine_name="Influenza", vaccination_date=older),
-        ])
-        for day, value, text in ((older, lab[1], f"First visit. New diagnosis of {condition.lower()}."), (recent, lab[2], note)):
+        medication = None
+        for n, (days_ago, value, drug, dose, said, plan) in enumerate(visits):
+            day = next_weekday(today - timedelta(days=days_ago), -1)
             at = datetime.combine(day, time(10 + i % 6, 0))
+            if n == 0:
+                db.add_all([
+                    MedicalRecord(patient=p, diagnosis=condition, diagnosis_date=day, notes="Diagnosed at first visit."),
+                    Vaccination(patient=p, vaccine_name="Influenza", vaccination_date=day),
+                ])
+            # A new dose ends the old entry, so the medication history shows the change.
+            if medication is None or (medication.medication_name, medication.dosage) != (drug, dose):
+                if medication is not None:
+                    medication.is_active, medication.ended_date = False, day
+                medication = Medication(
+                    patient=p, medication_name=drug, dosage=dose, is_active=True, started_date=day
+                )
+                db.add(medication)
+            db.add(LabResult(patient=p, test_name=test, value=value, unit=unit, test_date=day))
             visit = Appointment(
-                patient=p, doctor=doctor, scheduled_time=at, status="Completed", complaint=f"{condition} review"
+                patient=p, doctor=doctor, scheduled_time=at, status="Completed",
+                complaint=f"{condition} review" if n else "First consultation",
             )
             consultation = Consultation(
                 appointment=visit, patient=p, doctor=doctor, consultation_date=at,
-                soap_notes=f"SUBJECTIVE:\n{text}\n\nOBJECTIVE:\n{lab[0]}: {value} {lab[3]}\n\n"
-                           f"ASSESSMENT:\n{condition}\n\nPLAN:\nContinue {drug} {dose}. Review at next visit.",
+                soap_notes=f"SUBJECTIVE:\n{said}\n\nOBJECTIVE:\n{test}: {value} {unit}\n\n"
+                           f"ASSESSMENT:\n{condition}\n\nPLAN:\n{plan}",
             )
             consultation.prescription = Prescription(
                 patient=p, doctor=doctor, prescribed_date=at, notes=f"For {condition.lower()}",
@@ -159,18 +239,12 @@ def main() -> int:
 
     with SessionLocal() as db:
         if args.reset:
-            for table in reversed(Base.metadata.sorted_tables):
-                db.execute(table.delete())
-            db.commit()
+            clear(db)
         elif db.query(Account).first() or db.query(Patient).first():
             print("The database already has data. Nothing was changed.")
             return 1
-        password = os.getenv("SEED_PASSWORD")
-        if password and len(password) < 8:
-            print("SEED_PASSWORD must be at least 8 characters.")
-            return 1
-        shown = password is None
-        password = password or secrets.token_urlsafe(9)
+        shown = config.seed_password is None
+        password = config.seed_password or secrets.token_urlsafe(9)
         seed(db, password)
 
     print("Created fictional demo data. Sign in with any of these usernames:")
