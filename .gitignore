@@ -25,6 +25,9 @@ frontend/.vite/
 .env.*
 !.env.example
 
+# Private task list: mentions keys and old data that still need cleaning up
+/TODO.md
+
 # OS/editor
 .DS_Store
 Thumbs.db
