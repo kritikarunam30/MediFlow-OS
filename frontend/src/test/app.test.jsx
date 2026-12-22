@@ -1,0 +1,145 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import api, { errorMessage, readSession, writeSession } from "../api/index.js";
+import App from "../App.jsx";
+import { AppProvider } from "../context/AppContext.jsx";
+
+const doctorSession = { token: "t", role: "doctor", user: { id: 1, name: "Dr. Test", department: "OPD" } };
+const adminSession = (department) => ({ token: "t", role: "admin", user: { id: 1, username: "a", department } });
+const patients = [{ id: 7, name: "Asha Test", age: 40, visit_history: 1, summary: {} }];
+
+let routes; // "METHOD /path" -> data, or a function that may throw
+let sent;
+
+const httpError = (status, detail) => Object.assign(new Error(String(status)), { response: { status, data: { detail } } });
+
+beforeEach(() => {
+  sent = [];
+  routes = {};
+  api.defaults.adapter = async (config) => {
+    const key = `${config.method.toUpperCase()} ${config.url}`;
+    sent.push({ key, auth: config.headers.Authorization, body: config.data && JSON.parse(config.data) });
+    const answer = routes[key];
+    if (answer === undefined) throw httpError(404, `No mock for ${key}`);
+    return { data: typeof answer === "function" ? answer() : answer, status: 200, headers: {}, config };
+  };
+});
+
+const open = (path) =>
+  render(
+    <AppProvider>
+      <MemoryRouter initialEntries={[path]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <App />
+      </MemoryRouter>
+    </AppProvider>
+  );
+
+describe("signing in", () => {
+  it.each(["admin", "doctor", "patient"])("asks for a login before showing the %s area", async (role) => {
+    open(`/${role}`);
+    expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
+    expect(sent).toEqual([]);
+  });
+
+  it("goes to the area of the account, not of the page used", async () => {
+    routes = { "POST /api/auth/login": doctorSession, "GET /api/doctor/patients": { patients } };
+    open("/patient/login");
+    await userEvent.type(screen.getByLabelText("Username"), "dr.test");
+    await userEvent.type(screen.getByLabelText("Password"), "password-1");
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByRole("heading", { name: "Doctor Dashboard" })).toBeInTheDocument();
+    expect(readSession().token).toBe("t");
+  });
+
+  it("shows why a login failed", async () => {
+    routes = { "POST /api/auth/login": () => { throw httpError(401, "Incorrect username or password"); } };
+    open("/doctor/login");
+    await userEvent.type(screen.getByLabelText("Username"), "x");
+    await userEvent.type(screen.getByLabelText("Password"), "y");
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Incorrect username or password");
+  });
+
+  it("returns to the login page when the session has expired", async () => {
+    writeSession(doctorSession);
+    routes = { "GET /api/doctor/patients": () => { throw httpError(401, "Please sign in again"); } };
+    open("/doctor/patients");
+    expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
+    expect(readSession()).toBeNull();
+  });
+});
+
+describe("role areas", () => {
+  it("sends a doctor away from admin pages", async () => {
+    writeSession(doctorSession);
+    open("/admin/queue");
+    expect(await screen.findByRole("heading", { name: "Doctor Dashboard" })).toBeInTheDocument();
+  });
+
+  it("shows account creation to Administration only", async () => {
+    routes = { "GET /api/admin/emergency/alerts": { alerts: [] } };
+    writeSession(adminSession("Pharmacy"));
+    const { unmount } = open("/admin");
+    expect(screen.queryByRole("link", { name: "Create Account" })).toBeNull();
+    unmount();
+    writeSession(adminSession("Administration"));
+    open("/admin");
+    expect(await screen.findByRole("link", { name: "Create Account" })).toBeInTheDocument();
+  });
+});
+
+describe("loading, empty and error states", () => {
+  it("offers a retry that works", async () => {
+    writeSession(doctorSession);
+    let up = false;
+    routes = { "GET /api/doctor/patients": () => { if (!up) throw new Error("network"); return { patients }; } };
+    open("/doctor/patients");
+    expect(screen.getByRole("status")).toHaveTextContent("Loading");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Cannot reach the server");
+    up = true;
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Asha Test")).toBeInTheDocument();
+  });
+
+  it("explains an empty list", async () => {
+    writeSession(doctorSession);
+    routes = { "GET /api/doctor/patients": { patients: [] } };
+    open("/doctor/patients");
+    expect(await screen.findByText(/No patients yet/)).toBeInTheDocument();
+  });
+
+  it("names the field in a validation error", () => {
+    const error = httpError(422, [{ loc: ["body", "date_of_birth"], msg: "Value error, Enter a valid date of birth" }]);
+    expect(errorMessage(error)).toBe("Please check date of birth: Enter a valid date of birth");
+  });
+});
+
+describe("AI Scribe", () => {
+  it("saves only after the doctor reviews and approves", async () => {
+    writeSession(doctorSession);
+    routes = {
+      "GET /api/doctor/patients": { patients },
+      "POST /api/doctor/scribe": { mode: "unavailable", transcript: "hello", notes: "PLAN:", medications: [] },
+      "POST /api/doctor/consultations": { message: "Notes saved to Asha Test's record" },
+    };
+    vi.spyOn(console, "error");
+    open("/doctor/ai-scribe");
+    await userEvent.selectOptions(await screen.findByLabelText("Patient"), "7");
+    await userEvent.type(screen.getByLabelText("Conversation transcript"), "hello");
+    await userEvent.click(screen.getByRole("button", { name: "Draft notes" }));
+    expect(await screen.findByText(/AI is unavailable/)).toBeInTheDocument();
+    expect(sent.some((r) => r.key === "POST /api/doctor/consultations")).toBe(false);
+
+    await userEvent.type(screen.getByLabelText("SOAP notes"), " rest");
+    await userEvent.click(screen.getByRole("button", { name: "Approve and save to record" }));
+    expect(await screen.findByText("Notes saved to Asha Test's record")).toBeInTheDocument();
+    await waitFor(() => {
+      const saved = sent.find((r) => r.key === "POST /api/doctor/consultations");
+      expect(saved.body).toMatchObject({ patient_id: 7, soap_notes: "PLAN: rest" });
+      expect(saved.auth).toBe("Bearer t");
+    });
+  });
+});
