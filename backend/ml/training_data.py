@@ -1,7 +1,6 @@
 import pandas as pd
 import numpy as np
 from datetime import datetime, timedelta
-from typing import List, Dict
 
 
 def generate_training_data() -> pd.DataFrame:
@@ -17,6 +16,7 @@ def generate_training_data() -> pd.DataFrame:
     - Random noise: ±10 patients/day variance
     - Occasional spikes: 2-3 random days with 50% more patients
     """
+    rng = np.random.default_rng(42)  # fixed seed: the same forecast on every restart
     # Generate 180 days of historical data (6 months)
     days = 180
     end_date = datetime.now()
@@ -29,7 +29,7 @@ def generate_training_data() -> pd.DataFrame:
     data = []
     
     # Generate spike days (2-3 random days with high volume)
-    spike_indices = np.random.choice(range(days), size=3, replace=False)
+    spike_indices = rng.choice(range(days), size=3, replace=False)
     
     for i, date in enumerate(dates):
         # Base volume depends on day of week
@@ -44,7 +44,7 @@ def generate_training_data() -> pd.DataFrame:
         trend = 0.2 * i
         
         # Add random noise
-        noise = np.random.normal(0, 10)
+        noise = rng.normal(0, 10)
         
         # Calculate volume
         volume = base_volume + trend + noise
@@ -71,64 +71,6 @@ def generate_training_data() -> pd.DataFrame:
     return df
 
 
-def generate_india_holidays() -> List[Dict[str, str]]:
-    """
-    Generate India holidays for Prophet model.
-    Returns list of holiday dictionaries with 'holiday' and 'ds' keys.
-    
-    Major India holidays that affect hospital patient volume:
-    - Diwali (October/November) - 5-day festival
-    - Holi (March) - 2-day festival
-    - Dussehra (September/October)
-    - Eid (varies by lunar calendar)
-    - Republic Day (Jan 26)
-    - Independence Day (Aug 15)
-    - Gandhi Jayanti (Oct 2)
-    """
-    holidays = []
-    
-    # Get current year and previous year for 6-month historical data
-    current_year = datetime.now().year
-    years = [current_year - 1, current_year]
-    
-    for year in years:
-        # Fixed date holidays
-        holidays.extend([
-            {'holiday': 'republic_day', 'ds': f'{year}-01-26'},
-            {'holiday': 'independence_day', 'ds': f'{year}-08-15'},
-            {'holiday': 'gandhi_jayanti', 'ds': f'{year}-10-02'},
-        ])
-        
-        # Approximate dates for lunar calendar holidays (simplified)
-        # In production, use a proper lunar calendar library
-        if year == 2024:
-            holidays.extend([
-                {'holiday': 'holi', 'ds': '2024-03-25'},
-                {'holiday': 'dussehra', 'ds': '2024-10-12'},
-                {'holiday': 'diwali', 'ds': '2024-11-01'},
-                {'holiday': 'diwali', 'ds': '2024-11-02'},
-                {'holiday': 'diwali', 'ds': '2024-11-03'},
-            ])
-        elif year == 2025:
-            holidays.extend([
-                {'holiday': 'holi', 'ds': '2025-03-14'},
-                {'holiday': 'dussehra', 'ds': '2025-10-02'},
-                {'holiday': 'diwali', 'ds': '2025-10-20'},
-                {'holiday': 'diwali', 'ds': '2025-10-21'},
-                {'holiday': 'diwali', 'ds': '2025-10-22'},
-            ])
-        elif year == 2026:
-            holidays.extend([
-                {'holiday': 'holi', 'ds': '2026-03-03'},
-                {'holiday': 'dussehra', 'ds': '2026-09-21'},
-                {'holiday': 'diwali', 'ds': '2026-11-08'},
-                {'holiday': 'diwali', 'ds': '2026-11-09'},
-                {'holiday': 'diwali', 'ds': '2026-11-10'},
-            ])
-    
-    return holidays
-
-
 def generate_flu_spike_events() -> pd.DataFrame:
     """
     Generate custom flu spike events for Prophet model.
@@ -142,6 +84,7 @@ def generate_flu_spike_events() -> pd.DataFrame:
     - 0: Normal day
     - 1: Flu spike day (adds ~20-30 extra patients)
     """
+    rng = np.random.default_rng(7)
     # Generate date range for 6 months historical data
     days = 180
     end_date = datetime.now()
@@ -157,13 +100,13 @@ def generate_flu_spike_events() -> pd.DataFrame:
         # Winter flu season (December, January, February)
         if month in [12, 1, 2]:
             # 30% chance of flu spike during winter
-            if np.random.random() < 0.3:
+            if rng.random() < 0.3:
                 flu_spike = 1
         
         # Monsoon season (July, August)
         elif month in [7, 8]:
             # 20% chance of flu spike during monsoon
-            if np.random.random() < 0.2:
+            if rng.random() < 0.2:
                 flu_spike = 1
         
         flu_events.append({
@@ -176,6 +119,3 @@ def generate_flu_spike_events() -> pd.DataFrame:
     print(f"Generated {spike_count} flu spike events in {len(df)} days")
     
     return df
-
-
-# Made with Bob
