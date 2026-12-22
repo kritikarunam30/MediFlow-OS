@@ -1,5 +1,6 @@
 import io
 import logging
+import threading
 from typing import Dict, List
 from ibm_watson import SpeechToTextV1
 from ibm_cloud_sdk_core.authenticators import IAMAuthenticator
@@ -10,6 +11,8 @@ from config import config
 logger = logging.getLogger(__name__)
 
 MAX_AUDIO_BYTES = 10 * 1024 * 1024
+TIMEOUT_SECONDS = 30
+CLIENT_LIMITS = {"timeout": TIMEOUT_SECONDS, "max_retries": 1}
 
 
 class SpeechToTextService:
@@ -26,8 +29,13 @@ class SpeechToTextService:
         if config.is_ibm_configured():
             try:
                 authenticator = IAMAuthenticator(config.ibm_api_key)
+                # Check the key now. If it is first rejected during a request, the IBM
+                # library makes every other request wait up to 60 seconds before failing.
+                authenticator.token_manager.http_config = {"timeout": TIMEOUT_SECONDS}
+                authenticator.token_manager.get_token()
                 self.speech_to_text = SpeechToTextV1(authenticator=authenticator)
                 self.speech_to_text.set_service_url(config.ibm_url)
+                self.speech_to_text.set_http_config({"timeout": TIMEOUT_SECONDS})
                 logger.info("Using IBM Watson Speech-to-Text")
             except Exception as e:
                 logger.warning("Failed to initialize IBM Watson: %s", type(e).__name__)
@@ -39,12 +47,14 @@ class SpeechToTextService:
                 try:
                     if config.grok_api_key:
                         self.groq_client = OpenAI(
+                            **CLIENT_LIMITS,
                             api_key=config.grok_api_key,
                             base_url="https://api.x.ai/v1"
                         )
                         self.fallback_provider = "grok"
                     else:
                         self.groq_client = OpenAI(
+                            **CLIENT_LIMITS,
                             api_key=config.groq_api_key,
                             base_url="https://api.groq.com/openai/v1"
                         )
@@ -67,32 +77,38 @@ class SpeechToTextService:
         Returns:
             Dictionary containing transcript and speaker information
         """
-        try:
-            if self.use_groq:
-                return self._transcribe_with_groq(audio_file_path)
-            else:
+        if not self.use_groq:
+            try:
                 return self._transcribe_with_ibm(audio_file_path, content_type)
-        
-        except Exception as e:
-            if not self.use_groq and config.is_grok_configured():
-                logger.warning("IBM transcription failed, falling back to Grok/Groq: %s", type(e).__name__)
-                self.use_groq = True
-                if self.groq_client is None:
-                    self._initialize_fallback_client()
-                return self._transcribe_with_groq(audio_file_path)
-            logger.warning("Error transcribing audio: %s", type(e).__name__)
-            raise
+            except Exception as e:
+                self._switch_to_fallback(e)
+        return self._transcribe_with_groq(audio_file_path)
+
+    def _switch_to_fallback(self, error: Exception) -> None:
+        """Use Grok/Groq from now on, or re-raise if it is not configured.
+
+        Requests share this object, so another one may have switched already while
+        this one was waiting for IBM. That must not stop this one from falling back.
+        """
+        if not config.is_grok_configured():
+            raise error
+        logger.warning("IBM transcription failed, using Grok/Groq: %s", type(error).__name__)
+        if self.groq_client is None:
+            self._initialize_fallback_client()
+        self.use_groq = True
 
     def _initialize_fallback_client(self):
         """Initialize the Grok/Groq fallback client when IBM transcription fails."""
         if config.grok_api_key:
             self.groq_client = OpenAI(
+                **CLIENT_LIMITS,
                 api_key=config.grok_api_key,
                 base_url="https://api.x.ai/v1"
             )
             self.fallback_provider = "grok"
         elif config.groq_api_key:
             self.groq_client = OpenAI(
+                **CLIENT_LIMITS,
                 api_key=config.groq_api_key,
                 base_url="https://api.groq.com/openai/v1"
             )
@@ -161,44 +177,21 @@ class SpeechToTextService:
         Returns:
             Dictionary containing partial transcript
         """
-        if self.use_groq:
+        if not self.use_groq:
             try:
-                return self._transcribe_with_groq(audio_chunk)
+                response = self.speech_to_text.recognize(
+                    audio=audio_chunk,
+                    content_type=content_type,
+                    speaker_labels=True,
+                    timestamps=True,
+                    interim_results=True,
+                    model='en-US_BroadbandModel'
+                ).get_result()
+                return self._process_watson_response(response)
             except Exception as e:
-                return {
-                    "transcript": "",
-                    "formatted_transcript": "",
-                    "speaker_segments": [],
-                    "error": str(e)
-                }
-        
-        try:
-            response = self.speech_to_text.recognize(
-                audio=audio_chunk,
-                content_type=content_type,
-                speaker_labels=True,
-                timestamps=True,
-                interim_results=True,
-                model='en-US_BroadbandModel'
-            ).get_result()
-            
-            return self._process_watson_response(response)
-        
-        except Exception as e:
-            if not self.use_groq and config.is_grok_configured():
-                logger.warning("IBM stream transcription failed, falling back to Grok/Groq: %s", type(e).__name__)
-                self.use_groq = True
-                if self.groq_client is None:
-                    self._initialize_fallback_client()
-                return self._transcribe_with_groq(audio_chunk)
-            logger.warning("Error transcribing audio stream: %s", type(e).__name__)
-            return {
-                "transcript": "",
-                "formatted_transcript": "",
-                "speaker_segments": [],
-                "error": str(e)
-            }
-    
+                self._switch_to_fallback(e)
+        return self._transcribe_with_groq(audio_chunk)
+
     def _process_watson_response(self, response: Dict) -> Dict:
         """
         Process Watson API response and format transcript with speaker labels
@@ -330,11 +323,13 @@ class SpeechToTextService:
 
 # Singleton instance
 _speech_service = None
+_creation_lock = threading.Lock()
 
 
 def get_speech_service() -> SpeechToTextService:
     """Get or create singleton instance of SpeechToTextService"""
     global _speech_service
-    if _speech_service is None:
-        _speech_service = SpeechToTextService()
-    return _speech_service
+    with _creation_lock:
+        if _speech_service is None:
+            _speech_service = SpeechToTextService()
+        return _speech_service
