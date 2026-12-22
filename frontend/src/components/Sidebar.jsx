@@ -1,35 +1,30 @@
 import { useEffect, useState } from "react";
 import { NavLink } from "react-router-dom";
-import { getEmergencyAlerts } from "../api/index.js";
+import { getAdminEmergencyAlerts } from "../api/index.js";
 import DashboardSwitcher from "./DashboardSwitcher.jsx";
 
-const Sidebar = ({ items, title, currentRole, onRoleChange }) => {
+const Sidebar = ({ items, currentRole, onRoleChange }) => {
   const [criticalCount, setCriticalCount] = useState(0);
 
   useEffect(() => {
-    // Only fetch alerts for admin sidebar
-    if (title === "Admin / Reception") {
-      fetchCriticalAlerts();
-      // Refresh every 30 seconds
-      const interval = setInterval(fetchCriticalAlerts, 30000);
-      return () => clearInterval(interval);
-    }
-  }, [title]);
+    // Only the admin sidebar shows alerts
+    if (currentRole !== "admin") return undefined;
 
-  const fetchCriticalAlerts = async () => {
-    try {
-      const response = await getEmergencyAlerts();
-      const critical = response.data.filter(
-        (alert) => alert.severity === "Critical"
-      ).length;
-      setCriticalCount(critical);
-    } catch (error) {
-      console.error("Error fetching critical alerts:", error);
-    }
-  };
+    const countCriticalAlerts = async () => {
+      try {
+        const { data } = await getAdminEmergencyAlerts();
+        setCriticalCount(data.alerts.filter((alert) => alert.level === "critical").length);
+      } catch {
+        setCriticalCount(0); // The badge is a hint; the Emergency page reports errors itself
+      }
+    };
+    countCriticalAlerts();
+    const interval = setInterval(countCriticalAlerts, 30000);
+    return () => clearInterval(interval);
+  }, [currentRole]);
 
   return (
-    <aside className="glass-panel sm:w-64 w-16 min-h-screen flex flex-col border-r border-outline-variant/30">
+    <aside className="glass-panel sm:w-64 w-16 shrink-0 min-h-screen flex flex-col print:hidden border-r border-outline-variant/30">
       <div className="px-4 py-6 border-b border-outline-variant/30 space-y-4">
         <div className="flex items-center gap-3">
           <div className="h-10 w-10 rounded-xl bg-primary-container text-on-primary-container flex items-center justify-center font-bold">
@@ -65,6 +60,7 @@ const Sidebar = ({ items, title, currentRole, onRoleChange }) => {
                 ].join(" ")
               }
               end={item.end}
+              aria-label={item.label}
             >
               <div className="relative">
                 <Icon className="h-5 w-5" />
@@ -81,22 +77,8 @@ const Sidebar = ({ items, title, currentRole, onRoleChange }) => {
           );
         })}
       </nav>
-      
-      <div className="px-4 py-4 border-t border-outline-variant/30 hidden sm:block">
-        <div className="flex items-center gap-2">
-          <div className="w-2 h-2 rounded-full bg-primary-container animate-pulse shadow-glow-cyan"></div>
-          <span className="font-data-label text-xs text-on-surface-variant">
-            System Active
-          </span>
-        </div>
-        <p className="font-data-label text-[10px] text-on-surface-variant/60 mt-2 tracking-wider">
-          PROTOTYPE v0.1
-        </p>
-      </div>
     </aside>
   );
 };
 
 export default Sidebar;
-
-// Made with Bob

@@ -74,6 +74,7 @@ const DashboardSwitcher = ({ currentRole, onRoleChange }) => {
         className="flex items-center justify-between w-full px-3 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 transition text-left group"
         aria-expanded={isOpen}
         aria-haspopup="true"
+        aria-label="Switch workspace"
       >
         <div className="flex items-center gap-3 min-w-0">
           {currentDashboard && (
@@ -94,7 +95,7 @@ const DashboardSwitcher = ({ currentRole, onRoleChange }) => {
       </button>
 
       {isOpen && (
-        <div className="absolute top-full left-0 right-0 mt-2 bg-slate-800 rounded-xl shadow-lg border border-slate-700 overflow-hidden z-50 animate-in fade-in slide-in-from-top-2 duration-200">
+        <div className="absolute top-full left-0 min-w-[14rem] sm:min-w-0 sm:right-0 mt-2 bg-slate-800 rounded-xl shadow-lg border border-slate-700 overflow-hidden z-50 animate-in fade-in slide-in-from-top-2 duration-200">
           {dashboards.map((dashboard) => {
             const Icon = dashboard.icon;
             const isActive = dashboard.id === currentRole;
@@ -124,5 +125,3 @@ const DashboardSwitcher = ({ currentRole, onRoleChange }) => {
 };
 
 export default DashboardSwitcher;
-
-// Made with Bob
