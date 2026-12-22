@@ -32,12 +32,12 @@ const ChatPanel = ({ messages, currentUsername }) => {
               key={`${message.id || index}`}
               className={`rounded-xl p-3 ${
                 isCurrentUser
-                  ? "bg-blue-50 border border-blue-200 ml-8"
-                  : "bg-slate-50 border border-slate-200 mr-8"
+                  ? "bg-blue-50 border border-blue-200 ml-4 sm:ml-8"
+                  : "bg-slate-50 border border-slate-200 mr-4 sm:mr-8"
               }`}
             >
-              <div className="flex items-center justify-between mb-2">
-                <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-1 mb-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <p className={`text-sm font-semibold ${
                     isCurrentUser ? "text-blue-900" : "text-slate-900"
                   }`}>
@@ -51,7 +51,7 @@ const ChatPanel = ({ messages, currentUsername }) => {
                   {formatTime(message.timestamp)}
                 </span>
               </div>
-              <p className={`text-sm ${
+              <p className={`text-sm break-words ${
                 isCurrentUser ? "text-blue-800" : "text-slate-600"
               }`}>
                 {message.message_text}

@@ -1,9 +1,9 @@
 import Badge from "./Badge.jsx";
 
-const QueueTable = ({ rows, onMarkDone }) => {
+const QueueTable = ({ rows, onMarkDone, busyId }) => {
   return (
-    <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
-      <table className="w-full text-left text-sm">
+    <div className="bg-white border border-slate-200 rounded-2xl overflow-x-auto">
+      <table className="w-full min-w-[40rem] text-left text-sm">
         <thead className="bg-slate-50 text-slate-500">
           <tr>
             <th className="px-4 py-3 font-medium">Patient Name</th>
@@ -23,7 +23,7 @@ const QueueTable = ({ rows, onMarkDone }) => {
               : "done";
 
             return (
-              <tr key={row.token} className="border-t border-slate-100">
+              <tr key={row.id} className="border-t border-slate-100">
                 <td className="px-4 py-3 font-medium text-slate-900">{row.name}</td>
                 <td className="px-4 py-3 text-slate-600">{row.token}</td>
                 <td className="px-4 py-3 text-slate-600">{row.department}</td>
@@ -33,11 +33,11 @@ const QueueTable = ({ rows, onMarkDone }) => {
                 </td>
                 <td className="px-4 py-3">
                   <button
-                    className="text-xs font-semibold text-blue-600 hover:text-blue-700 disabled:text-slate-400"
-                    disabled={row.status === "Done"}
-                    onClick={() => onMarkDone(row.token)}
+                    className="text-xs font-semibold text-blue-600 hover:text-blue-700 disabled:text-slate-500"
+                    disabled={busyId !== null}
+                    onClick={() => onMarkDone(row.id)}
                   >
-                    Mark Done
+                    {busyId === row.id ? "Saving…" : "Mark Done"}
                   </button>
                 </td>
               </tr>

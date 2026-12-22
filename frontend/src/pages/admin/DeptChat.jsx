@@ -3,13 +3,15 @@ import { useState, useEffect, useContext } from "react";
 import ChatPanel from "../../components/ChatPanel.jsx";
 import Navbar from "../../components/Navbar.jsx";
 import { AppContext } from "../../context/AppContext.jsx";
-import { getAllChat, sendChatMessage } from "../../api/index.js";
+import { errorMessage, getAllChat, sendChatMessage } from "../../api/index.js";
 
 const DeptChat = () => {
   const { selectedAdmin } = useContext(AppContext);
   const [messages, setMessages] = useState([]);
   const [draft, setDraft] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState(null);
+  const [loaded, setLoaded] = useState(false);
 
   // Fetch all messages on mount and set up polling
   useEffect(() => {
@@ -22,11 +24,12 @@ const DeptChat = () => {
   const fetchMessages = async () => {
     try {
       const response = await getAllChat();
-      if (response.data.messages) {
-        setMessages(response.data.messages);
-      }
+      setMessages(response.data.messages);
+      setError(null);
     } catch (error) {
-      console.error("Failed to fetch messages:", error);
+      setError(errorMessage(error));
+    } finally {
+      setLoaded(true);
     }
   };
 
@@ -35,13 +38,12 @@ const DeptChat = () => {
     
     setIsLoading(true);
     try {
-      // Send message with the admin's department
-      await sendChatMessage(selectedAdmin.department, selectedAdmin.username, draft.trim());
+      await sendChatMessage(draft.trim());
       setDraft("");
       // Immediately fetch updated messages
       await fetchMessages();
     } catch (error) {
-      console.error("Failed to send message:", error);
+      setError(errorMessage(error));
     } finally {
       setIsLoading(false);
     }
@@ -66,22 +68,28 @@ const DeptChat = () => {
           </p>
         </div>
         
-        <ChatPanel
-          messages={messages}
-          currentUsername={selectedAdmin?.username}
-        />
+        {error && (
+          <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>
+        )}
+        {loaded ? (
+          <ChatPanel messages={messages} currentUsername={selectedAdmin?.username} />
+        ) : (
+          <p role="status" className="py-12 text-center text-sm text-slate-500">Loading…</p>
+        )}
         
         <div className="flex gap-3 pt-3 border-t border-slate-200">
           <input
-            className="flex-1 border border-slate-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+            className="flex-1 min-w-0 border border-slate-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
-            onKeyPress={handleKeyPress}
+            onKeyDown={handleKeyPress}
+            aria-label="Message"
+            maxLength={2000}
             placeholder="Type your message..."
             disabled={isLoading}
           />
           <button
-            className="px-6 py-2.5 rounded-xl bg-blue-600 text-white text-sm font-semibold disabled:opacity-50 hover:bg-blue-700 transition"
+            className="px-4 sm:px-6 py-2.5 rounded-xl bg-blue-600 text-white text-sm font-semibold disabled:opacity-50 hover:bg-blue-700 transition"
             onClick={handleSend}
             disabled={isLoading || !draft.trim()}
           >

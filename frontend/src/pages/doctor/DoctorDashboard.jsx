@@ -1,105 +1,74 @@
 import { CalendarCheck, CheckCircle2, ChevronLeft, ChevronRight, Clock, NotebookText, RefreshCw, UserRound } from "lucide-react";
-import { useContext, useEffect, useState } from "react";
+import { useCallback, useContext, useEffect, useState } from "react";
 
 import {
   getDoctorAppointmentsByStatus,
   getDoctorAppointmentsRange,
   getDoctorDashboard,
-  getDoctorPatients,
+  errorMessage,
   updateDoctorAppointmentStatus,
 } from "../../api/index.js";
 import Navbar from "../../components/Navbar.jsx";
+import LoadState from "../../components/LoadState.jsx";
 import StatCard from "../../components/StatCard.jsx";
 import { AppContext } from "../../context/AppContext.jsx";
+import useLoad from "../../hooks/useLoad.js";
+
+const formatDateKey = (dateValue) => {
+  const year = dateValue.getFullYear();
+  const month = String(dateValue.getMonth() + 1).padStart(2, "0");
+  const day = String(dateValue.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+};
+
+const getMonthRange = (dateValue) => {
+  const start = new Date(dateValue.getFullYear(), dateValue.getMonth(), 1);
+  const end = new Date(dateValue.getFullYear(), dateValue.getMonth() + 1, 0);
+  return { start, end };
+};
 
 const DoctorDashboard = () => {
-  const [data, setData] = useState(null);
-  const [patients, setPatients] = useState([]);
-  const [appointments, setAppointments] = useState({ active: [], completed: [] });
+  const { data, error, loading, reload } = useLoad(getDoctorDashboard);
+  const byStatus = useLoad(getDoctorAppointmentsByStatus);
+  const patients = data?.assigned_patients ?? [];
+  const appointments = {
+    active: byStatus.data?.active_appointments ?? [],
+    completed: byStatus.data?.completed_appointments ?? [],
+  };
+  const [actionError, setActionError] = useState(null);
   const [activeTab, setActiveTab] = useState("active");
   const [calendarMonth, setCalendarMonth] = useState(() => new Date());
   const [calendarAppointments, setCalendarAppointments] = useState([]);
   const [calendarLoading, setCalendarLoading] = useState(false);
   const { selectedDoctor } = useContext(AppContext);
 
-  useEffect(() => {
-    const doctorId = selectedDoctor?.id;
-    if (!doctorId) {
-      return;
-    }
-    Promise.all([
-      getDoctorDashboard(doctorId),
-      getDoctorPatients(doctorId),
-      fetchAppointmentsByStatus(doctorId),
-    ]).then(([dashboardResponse, patientsResponse]) => {
-      setData(dashboardResponse.data);
-      setPatients(patientsResponse.data.patients ?? []);
-    });
-  }, [selectedDoctor]);
-
-  useEffect(() => {
-    if (!selectedDoctor?.id) {
-      return;
-    }
-
-    const handleFocus = () => {
-      fetchAppointmentsRange(selectedDoctor.id, calendarMonth);
-    };
-
-    handleFocus();
-    window.addEventListener("focus", handleFocus);
-    return () => window.removeEventListener("focus", handleFocus);
-  }, [selectedDoctor, calendarMonth]);
-
-  const fetchAppointmentsByStatus = async (doctorId) => {
+  const fetchAppointmentsRange = useCallback(async () => {
+    setCalendarLoading(true);
     try {
-      const response = await getDoctorAppointmentsByStatus(doctorId);
-      setAppointments({
-        active: response.data.active_appointments || [],
-        completed: response.data.completed_appointments || []
-      });
-    } catch (error) {
-      console.error("Error fetching appointments:", error);
-    }
-  };
-
-  const handleStatusChange = async (appointmentId, nextStatus) => {
-    try {
-      await updateDoctorAppointmentStatus(appointmentId, nextStatus);
-      fetchAppointmentsByStatus(selectedDoctor?.id);
-    } catch (error) {
-      console.error("Error toggling appointment status:", error);
-    }
-  };
-
-  const formatDateKey = (dateValue) => {
-    const year = dateValue.getFullYear();
-    const month = String(dateValue.getMonth() + 1).padStart(2, "0");
-    const day = String(dateValue.getDate()).padStart(2, "0");
-    return `${year}-${month}-${day}`;
-  };
-
-  const getMonthRange = (dateValue) => {
-    const start = new Date(dateValue.getFullYear(), dateValue.getMonth(), 1);
-    const end = new Date(dateValue.getFullYear(), dateValue.getMonth() + 1, 0);
-    return { start, end };
-  };
-
-  const fetchAppointmentsRange = async (doctorId, monthDate) => {
-    try {
-      setCalendarLoading(true);
-      const { start, end } = getMonthRange(monthDate);
-      const response = await getDoctorAppointmentsRange(
-        doctorId,
-        formatDateKey(start),
-        formatDateKey(end)
-      );
-      setCalendarAppointments(response.data.appointments ?? []);
-    } catch (error) {
-      console.error("Error fetching calendar appointments:", error);
+      const { start, end } = getMonthRange(calendarMonth);
+      const response = await getDoctorAppointmentsRange(formatDateKey(start), formatDateKey(end));
+      setCalendarAppointments(response.data.appointments);
+    } catch (err) {
+      setActionError(errorMessage(err));
     } finally {
       setCalendarLoading(false);
     }
+  }, [calendarMonth]);
+
+  useEffect(() => {
+    fetchAppointmentsRange();
+    window.addEventListener("focus", fetchAppointmentsRange);
+    return () => window.removeEventListener("focus", fetchAppointmentsRange);
+  }, [fetchAppointmentsRange]);
+
+  const handleStatusChange = async (appointmentId, nextStatus) => {
+    setActionError(null);
+    try {
+      await updateDoctorAppointmentStatus(appointmentId, nextStatus);
+    } catch (err) {
+      setActionError(errorMessage(err));
+    }
+    await Promise.all([byStatus.reload(), reload(), fetchAppointmentsRange()]);
   };
 
   const monthLabel = calendarMonth.toLocaleDateString("en-US", {
@@ -130,12 +99,17 @@ const DoctorDashboard = () => {
     <div className="space-y-8">
       <Navbar title="Doctor Dashboard" subtitle={selectedDoctor?.department ?? "Daily Overview"} />
 
+      {actionError && (
+        <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{actionError}</p>
+      )}
+      <LoadState loading={loading} error={error} onRetry={reload} hasData={!!data}>
+      <div className="space-y-8">
+
       <div className="rounded-3xl border border-slate-200 bg-gradient-to-br from-slate-950 to-slate-800 text-white p-6 sm:p-8 shadow-lg">
         <p className="text-xs uppercase tracking-[0.35em] text-cyan-300/80">Active doctor</p>
         <h3 className="text-2xl sm:text-3xl font-semibold mt-3">{selectedDoctor?.name ?? data?.doctor?.name ?? "Selected doctor"}</h3>
         <p className="text-slate-300 mt-2">
-          {selectedDoctor?.department ?? data?.doctor?.department ?? "Department"}
-          {selectedDoctor?.specialization ? ` • ${selectedDoctor.specialization}` : data?.doctor?.specialization ? ` • ${data.doctor.specialization}` : ""}
+          {[...new Set([data?.doctor?.department, data?.doctor?.specialization])].filter(Boolean).join(" • ")}
         </p>
       </div>
 
@@ -160,7 +134,7 @@ const DoctorDashboard = () => {
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-        <div className="xl:col-span-2 bg-white border border-slate-200 rounded-2xl p-6">
+        <div className="xl:col-span-2 min-w-0 bg-white border border-slate-200 rounded-2xl p-6">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
               <p className="text-sm text-slate-500">Assigned patients calendar</p>
@@ -192,7 +166,7 @@ const DoctorDashboard = () => {
               </button>
               <button
                 type="button"
-                onClick={() => fetchAppointmentsRange(selectedDoctor?.id, calendarMonth)}
+                onClick={fetchAppointmentsRange}
                 className="inline-flex items-center gap-2 px-3 py-2 rounded-full border border-slate-200 text-xs font-semibold text-slate-600 hover:text-slate-900 hover:border-slate-300 transition"
               >
                 <RefreshCw className={`h-4 w-4 ${calendarLoading ? "animate-spin" : ""}`} />
@@ -201,6 +175,8 @@ const DoctorDashboard = () => {
             </div>
           </div>
 
+          <div className="overflow-x-auto">
+          <div className="min-w-[38rem]">
           <div className="mt-6 grid grid-cols-7 gap-2 text-xs font-semibold text-slate-500">
             {dayLabels.map((label) => (
               <div key={label} className="text-center">
@@ -251,6 +227,8 @@ const DoctorDashboard = () => {
               );
             })}
           </div>
+          </div>
+          </div>
         </div>
 
         <div className="bg-white border border-slate-200 rounded-2xl p-6">
@@ -259,6 +237,7 @@ const DoctorDashboard = () => {
             <h3 className="text-lg font-semibold text-slate-900">Assigned patients</h3>
           </div>
           <div className="mt-4 space-y-3 max-h-[52rem] overflow-auto pr-1">
+            {patients.length === 0 && <p className="text-sm text-slate-500">No patients yet.</p>}
             {patients.map((patient) => (
               <div key={patient.id} className="group rounded-2xl border border-slate-200 p-4 hover:border-cyan-300 hover:shadow-sm transition">
                 <div className="flex items-start justify-between gap-4">
@@ -279,7 +258,7 @@ const DoctorDashboard = () => {
                   <p>Previous meds: {patient.previous_medications?.map((med) => med.name).join(", ") || "None"}</p>
                   <div className="rounded-xl bg-slate-50 p-3 text-slate-600 mt-2">
                     <p className="font-medium text-slate-700">Latest consultation note:</p>
-                    <p className="mt-1 text-sm">{patient.latest_consultation?.soap_notes ?? "No consultation yet"}</p>
+                    <p className="mt-1 text-sm whitespace-pre-line">{patient.latest_consultation?.soap_notes ?? "No consultation yet"}</p>
                   </div>
                 </div>
               </div>
@@ -292,6 +271,7 @@ const DoctorDashboard = () => {
         <div className="bg-white border border-slate-200 rounded-2xl p-6">
           <h3 className="text-lg font-semibold text-slate-900">Recent consultations</h3>
           <div className="mt-4 space-y-3">
+            {data?.recent_consultations?.length === 0 && <p className="text-sm text-slate-500">None yet.</p>}
             {data?.recent_consultations?.map((consultation) => (
               <div key={consultation.id} className="rounded-2xl bg-slate-50 p-4">
                 <p className="font-semibold text-slate-900">{consultation.patient}</p>
@@ -305,6 +285,7 @@ const DoctorDashboard = () => {
         <div className="bg-white border border-slate-200 rounded-2xl p-6">
           <h3 className="text-lg font-semibold text-slate-900">Recent prescriptions</h3>
           <div className="mt-4 space-y-3">
+            {data?.recent_prescriptions?.length === 0 && <p className="text-sm text-slate-500">None yet.</p>}
             {data?.recent_prescriptions?.map((prescription) => (
               <div key={prescription.id} className="rounded-2xl bg-slate-50 p-4">
                 <p className="font-semibold text-slate-900">{prescription.patient}</p>
@@ -343,7 +324,7 @@ const DoctorDashboard = () => {
                 : "text-slate-600 hover:text-slate-900"
             }`}
           >
-            Completed ({appointments.completed.length})
+            History ({appointments.completed.length})
           </button>
         </div>
 
@@ -353,7 +334,7 @@ const DoctorDashboard = () => {
             {appointments.active.length > 0 ? (
               appointments.active.map((appt) => (
                 <div key={appt.id} className="rounded-xl border border-blue-200 bg-blue-50 p-4">
-                  <div className="flex items-start justify-between">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="flex-1">
                       <div className="flex items-center gap-3">
                         <p className="font-semibold text-slate-900">{appt.patient_name}</p>
@@ -378,8 +359,9 @@ const DoctorDashboard = () => {
                         </p>
                       )}
                     </div>
-                    <div className="ml-4" aria-label="Update appointment status">
+                    <div>
                       <select
+                        aria-label={`Status for ${appt.patient_name}`}
                         className="border border-slate-200 rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
                         value="Active"
                         onChange={(e) => handleStatusChange(appt.id, e.target.value === "Completed" ? "Completed" : "Scheduled")}
@@ -392,7 +374,7 @@ const DoctorDashboard = () => {
                 </div>
               ))
             ) : (
-              <p className="text-sm text-slate-500 text-center py-8">No active appointments for today</p>
+              <p className="text-sm text-slate-500 text-center py-8">No active appointments</p>
             )}
           </div>
         )}
@@ -428,8 +410,10 @@ const DoctorDashboard = () => {
                         </p>
                       )}
                     </div>
-                    <div className="ml-4" aria-label="Update appointment status">
+                    {appt.status !== "Cancelled" && (
+                    <div className="ml-4">
                       <select
+                        aria-label={`Status for ${appt.patient_name}`}
                         className="border border-slate-200 rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
                         value="Completed"
                         onChange={(e) => handleStatusChange(appt.id, e.target.value === "Completed" ? "Completed" : "Scheduled")}
@@ -438,15 +422,18 @@ const DoctorDashboard = () => {
                         <option value="Active">Active</option>
                       </select>
                     </div>
+                    )}
                   </div>
                 </div>
               ))
             ) : (
-              <p className="text-sm text-slate-500 text-center py-8">No completed appointments</p>
+              <p className="text-sm text-slate-500 text-center py-8">No past appointments</p>
             )}
           </div>
         )}
       </div>
+      </div>
+      </LoadState>
     </div>
   );
 };

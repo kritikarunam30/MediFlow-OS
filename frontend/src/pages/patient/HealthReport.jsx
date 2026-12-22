@@ -1,84 +1,76 @@
-import { useContext, useEffect, useState } from "react";
-
-import Navbar from "../../components/Navbar.jsx";
 import { getPatientHealthReport } from "../../api/index.js";
-import { AppContext } from "../../context/AppContext.jsx";
+import LoadState from "../../components/LoadState.jsx";
+import Navbar from "../../components/Navbar.jsx";
+import useLoad from "../../hooks/useLoad.js";
+
+const Section = ({ title, items, children }) => (
+  <div>
+    <h4 className="text-base font-semibold text-slate-900">{title}</h4>
+    {items?.length ? children : <p className="mt-2 text-sm text-slate-500">None recorded.</p>}
+  </div>
+);
+
+const listClass = "mt-2 text-sm text-slate-600 list-disc list-inside";
 
 const HealthReport = () => {
-  const [report, setReport] = useState(null);
-  const { selectedPatient } = useContext(AppContext);
-
-  useEffect(() => {
-    if (!selectedPatient?.id) {
-      return;
-    }
-    getPatientHealthReport(selectedPatient.id).then((response) => setReport(response.data));
-  }, [selectedPatient]);
+  const { data: report, error, loading, reload } = useLoad(getPatientHealthReport);
 
   return (
     <div className="space-y-8">
-      <Navbar title="My Health Report" subtitle={selectedPatient?.name ?? "Summary & Labs"} />
-
-      <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-6">
-        <div>
-          <h3 className="text-lg font-semibold text-slate-900">Patient Summary</h3>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4 text-sm text-slate-600">
-            <p>Name: {report?.summary?.name ?? "--"}</p>
-            <p>DOB: {report?.summary?.dob ?? "--"}</p>
-            <p>Blood Group: {report?.summary?.blood_group ?? "--"}</p>
-            <p>Allergies: {report?.summary?.allergies ?? "--"}</p>
+      <Navbar title="My Health Report" subtitle={report?.summary?.name ?? "Summary & Labs"} />
+      <LoadState loading={loading} error={error} onRetry={reload} hasData={!!report}>
+        <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-6">
+          <div>
+            <h3 className="text-lg font-semibold text-slate-900">Patient Summary</h3>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4 text-sm text-slate-600">
+              <p>Name: {report?.summary?.name}</p>
+              <p>DOB: {report?.summary?.dob ?? "--"}</p>
+              <p>Blood Group: {report?.summary?.blood_group ?? "--"}</p>
+              <p>Allergies: {report?.summary?.allergies ?? "None recorded"}</p>
+            </div>
           </div>
-        </div>
 
-        <div>
-          <h4 className="text-base font-semibold text-slate-900">Current Medications</h4>
-          <ul className="mt-2 text-sm text-slate-600 list-disc list-inside">
-            {report?.current_medications?.map((item) => (
-              <li key={item}>{item}</li>
-            ))}
-          </ul>
-        </div>
+          <Section title="Current Medications" items={report?.current_medications}>
+            <ul className={listClass}>
+              {report?.current_medications.map((item, index) => <li key={index}>{item}</li>)}
+            </ul>
+          </Section>
 
-        <div>
-          <h4 className="text-base font-semibold text-slate-900">Past Diagnoses</h4>
-          <ul className="mt-2 text-sm text-slate-600 list-disc list-inside">
-            {report?.past_diagnoses?.map((item) => (
-              <li key={item.diagnosis}>
-                {item.diagnosis}{item.date ? ` (${item.date})` : ""}
-              </li>
-            ))}
-          </ul>
-        </div>
+          <Section title="Past Diagnoses" items={report?.past_diagnoses}>
+            <ul className={listClass}>
+              {report?.past_diagnoses.map((item, index) => (
+                <li key={index}>{item.diagnosis}{item.date ? ` (${item.date})` : ""}</li>
+              ))}
+            </ul>
+          </Section>
 
-        <div>
-          <h4 className="text-base font-semibold text-slate-900">Recent Lab Results</h4>
-          <div className="mt-3 space-y-2 text-sm text-slate-600">
-            {report?.recent_lab_results?.map((item) => (
-              <div
-                key={item.test}
-                className="flex items-center justify-between bg-slate-50 rounded-xl px-3 py-2"
-              >
-                <span>{item.test}</span>
-                <span>{item.value}</span>
-                <span className="text-slate-400">{item.date}</span>
-              </div>
-            ))}
-          </div>
-        </div>
+          <Section title="Recent Lab Results" items={report?.recent_lab_results}>
+            <div className="mt-3 space-y-2 text-sm text-slate-600">
+              {report?.recent_lab_results.map((item, index) => (
+                <div key={index} className="grid grid-cols-3 gap-3 bg-slate-50 rounded-xl px-3 py-2">
+                  <span>{item.test}</span>
+                  <span>{item.value}</span>
+                  <span className="text-right text-slate-500">{item.date}</span>
+                </div>
+              ))}
+            </div>
+          </Section>
 
-        <div>
-          <h4 className="text-base font-semibold text-slate-900">Vaccinations</h4>
-          <ul className="mt-2 text-sm text-slate-600 list-disc list-inside">
-            {report?.vaccinations?.map((item) => (
-              <li key={item}>{item}</li>
-            ))}
-          </ul>
-        </div>
+          <Section title="Vaccinations" items={report?.vaccinations}>
+            <ul className={listClass}>
+              {report?.vaccinations.map((item, index) => <li key={index}>{item}</li>)}
+            </ul>
+          </Section>
 
-        <button className="px-4 py-2 rounded-xl border border-slate-200 text-sm font-semibold text-slate-600">
-          Download PDF
-        </button>
-      </div>
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="px-4 py-2 rounded-xl border border-slate-200 text-sm font-semibold text-slate-600 hover:bg-slate-50 print:hidden"
+          >
+            Print or save as PDF
+          </button>
+        </div>
+      </LoadState>
     </div>
   );
 };

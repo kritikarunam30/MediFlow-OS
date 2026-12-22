@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
   Area,
   CartesianGrid,
@@ -12,47 +12,23 @@ import {
 } from "recharts";
 import { AlertTriangle } from "lucide-react";
 
+import LoadState from "../../components/LoadState.jsx";
 import Navbar from "../../components/Navbar.jsx";
-import { getAdminSurgeForecast, getSurgeForecastCustom } from "../../api/index.js";
+import SampleNotice from "../../components/SampleNotice.jsx";
+import useLoad from "../../hooks/useLoad.js";
+import { getSurgeForecast } from "../../api/index.js";
 
 const SurgePrediction = () => {
-  const [forecast, setForecast] = useState(null);
   const [selectedDays, setSelectedDays] = useState(7);
-  const [loading, setLoading] = useState(false);
-
-  const fetchForecast = async (days) => {
-    setLoading(true);
-    try {
-      if (days === 7) {
-        const response = await getAdminSurgeForecast();
-        setForecast(response.data);
-      } else {
-        const response = await getSurgeForecastCustom(days);
-        setForecast(response.data);
-      }
-    } catch (error) {
-      console.error("Error fetching forecast:", error);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchForecast(7);
-  }, []);
-
-  const handleDaysChange = (days) => {
-    setSelectedDays(days);
-    fetchForecast(days);
-  };
+  const request = useCallback(() => getSurgeForecast(selectedDays), [selectedDays]);
+  const { data: forecast, error, loading, reload } = useLoad(request);
 
   const chartData = useMemo(() => {
     if (!forecast) return [];
     return forecast.dates.map((date, index) => ({
       date,
       predicted: forecast.predicted[index],
-      upper: forecast.upper[index],
-      lower: forecast.lower[index],
+      range: [forecast.lower[index], forecast.upper[index]],
     }));
   }, [forecast]);
 
@@ -71,15 +47,16 @@ const SurgePrediction = () => {
     };
   }, [forecast]);
 
-  const today = new Date().toLocaleDateString("en-US", {
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-  });
-
   return (
     <div className="space-y-8">
-      <Navbar title="Surge Forecast" subtitle="AI Demand Prediction" />
+      <Navbar title="Surge Forecast" subtitle="Demand Prediction" />
+
+      <SampleNotice>
+        This forecast is a real time-series model (Prophet) trained on generated patient counts, not hospital data.
+      </SampleNotice>
+
+      <LoadState loading={loading} error={error} onRetry={reload} hasData={!!forecast}>
+      <div className="space-y-8">
 
       {isHighSurge && (
         <div className="bg-red-50 border border-red-200 text-red-700 rounded-2xl p-4">
@@ -92,7 +69,7 @@ const SurgePrediction = () => {
           {[7, 14, 30].map((days) => (
             <button
               key={days}
-              onClick={() => handleDaysChange(days)}
+              onClick={() => setSelectedDays(days)}
               disabled={loading}
               className={`px-4 py-2 rounded-lg text-sm font-medium transition ${
                 selectedDays === days
@@ -116,22 +93,9 @@ const SurgePrediction = () => {
                 y={forecast?.threshold ?? 120}
                 stroke="#ef4444"
                 strokeDasharray="4 4"
-                label={{ value: "Surge Threshold", position: "right", fill: "#ef4444" }}
+                label={{ value: "Surge Threshold", position: "insideTopRight", fill: "#ef4444" }}
               />
-              <Area
-                type="monotone"
-                dataKey="upper"
-                stroke="none"
-                fill="#93c5fd"
-                fillOpacity={0.2}
-              />
-              <Area
-                type="monotone"
-                dataKey="lower"
-                stroke="none"
-                fill="#93c5fd"
-                fillOpacity={0.2}
-              />
+              <Area type="monotone" dataKey="range" name="95% range" stroke="none" fill="#93c5fd" fillOpacity={0.3} />
               <Line
                 type="monotone"
                 dataKey="predicted"
@@ -187,19 +151,14 @@ const SurgePrediction = () => {
         </div>
       )}
 
-      <div className="flex justify-center">
-        <div className="inline-flex items-center gap-2 px-4 py-2 bg-slate-100 text-slate-600 text-xs rounded-full">
-          <span>
-            {forecast?.model_info?.model_type || "Simulated"} ·
-            Last trained: {forecast?.model_info?.last_trained || today}
-            {forecast?.model_info?.accuracy_mape && ` · MAPE: ${forecast.model_info.accuracy_mape}%`}
-          </span>
-        </div>
+      <p className="text-center text-xs text-slate-600">
+        {forecast?.model_info?.model_type} · trained {forecast?.model_info?.last_trained} on{" "}
+        {forecast?.model_info?.training_days} days of synthetic data
+      </p>
       </div>
+      </LoadState>
     </div>
   );
 };
 
 export default SurgePrediction;
-
-// Made with Bob

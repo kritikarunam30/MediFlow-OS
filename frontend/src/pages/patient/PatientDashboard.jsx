@@ -1,16 +1,20 @@
 import { useContext, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 
 import Navbar from "../../components/Navbar.jsx";
 import {
   cancelPatientAppointment,
+  errorMessage,
   getPatientAvailableSlots,
   getPatientDashboard,
   reschedulePatientAppointment,
 } from "../../api/index.js";
+import LoadState from "../../components/LoadState.jsx";
 import { AppContext } from "../../context/AppContext.jsx";
+import useLoad from "../../hooks/useLoad.js";
 
 const PatientDashboard = () => {
-  const [data, setData] = useState(null);
+  const { data, error, loading, reload: refreshDashboard } = useLoad(getPatientDashboard);
   const [actionMessage, setActionMessage] = useState(null);
   const [actionError, setActionError] = useState(null);
   const [rescheduleTarget, setRescheduleTarget] = useState(null);
@@ -19,13 +23,6 @@ const PatientDashboard = () => {
   const [rescheduleSlots, setRescheduleSlots] = useState([]);
   const [rescheduleLoading, setRescheduleLoading] = useState(false);
   const { selectedPatient } = useContext(AppContext);
-
-  useEffect(() => {
-    if (!selectedPatient?.id) {
-      return;
-    }
-    getPatientDashboard(selectedPatient.id).then((response) => setData(response.data));
-  }, [selectedPatient]);
 
   useEffect(() => {
     const fetchSlots = async () => {
@@ -37,15 +34,9 @@ const PatientDashboard = () => {
       try {
         setRescheduleLoading(true);
         const response = await getPatientAvailableSlots(rescheduleTarget.doctor_id, rescheduleDate);
-        if (response.data.error) {
-          setActionError(response.data.error);
-          setRescheduleSlots([]);
-        } else {
-          setRescheduleSlots(response.data.available_slots ?? []);
-        }
+        setRescheduleSlots(response.data.available_slots);
       } catch (error) {
-        console.error("Error fetching slots:", error);
-        setActionError("Failed to load available slots.");
+        setActionError(errorMessage(error));
         setRescheduleSlots([]);
       } finally {
         setRescheduleLoading(false);
@@ -55,28 +46,16 @@ const PatientDashboard = () => {
     fetchSlots();
   }, [rescheduleTarget, rescheduleDate]);
 
-  const refreshDashboard = async () => {
-    if (!selectedPatient?.id) return;
-    const response = await getPatientDashboard(selectedPatient.id);
-    setData(response.data);
-  };
-
   const handleCancelAppointment = async (appointmentId) => {
-    if (!selectedPatient?.id) return;
     setActionError(null);
     setActionMessage(null);
 
     try {
-      const response = await cancelPatientAppointment(appointmentId, selectedPatient.id);
-      if (response.data.error) {
-        setActionError(response.data.error);
-      } else {
-        setActionMessage(response.data.message ?? "Appointment cancelled.");
-        setRescheduleTarget(null);
-      }
+      const response = await cancelPatientAppointment(appointmentId);
+      setActionMessage(response.data.message);
+      setRescheduleTarget(null);
     } catch (error) {
-      console.error("Error cancelling appointment:", error);
-      setActionError(error.response?.data?.error || "Failed to cancel appointment.");
+      setActionError(errorMessage(error));
     } finally {
       refreshDashboard();
     }
@@ -84,22 +63,16 @@ const PatientDashboard = () => {
 
   const handleRescheduleSubmit = async (event) => {
     event.preventDefault();
-    if (!selectedPatient?.id || !rescheduleTarget?.id) return;
+    if (!rescheduleTarget?.id) return;
 
     setActionError(null);
     setActionMessage(null);
 
     try {
       const response = await reschedulePatientAppointment(rescheduleTarget.id, {
-        patient_id: selectedPatient.id,
         appointment_date: rescheduleDate,
         appointment_time: rescheduleSlot,
       });
-
-      if (response.data.error) {
-        setActionError(response.data.error);
-        return;
-      }
 
       setActionMessage(response.data.message ?? "Appointment rescheduled.");
       setRescheduleTarget(null);
@@ -107,8 +80,7 @@ const PatientDashboard = () => {
       setRescheduleSlot("");
       setRescheduleSlots([]);
     } catch (error) {
-      console.error("Error rescheduling appointment:", error);
-      setActionError(error.response?.data?.error || "Failed to reschedule appointment.");
+      setActionError(errorMessage(error));
     } finally {
       refreshDashboard();
     }
@@ -119,9 +91,10 @@ const PatientDashboard = () => {
       <Navbar
         title="Patient Dashboard"
         subtitle={selectedPatient?.name ?? "Welcome Back"}
-        displayName={data?.patient?.name ?? selectedPatient?.name}
       />
 
+      <LoadState loading={loading} error={error} onRetry={refreshDashboard} hasData={!!data}>
+      <div className="space-y-8">
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="bg-white border border-slate-200 rounded-2xl p-6">
           <h3 className="text-lg font-semibold text-slate-900">Hello, {data?.patient?.name ?? "--"}</h3>
@@ -132,19 +105,22 @@ const PatientDashboard = () => {
             <p className="text-sm text-slate-600 mt-1">{data?.linked_doctor?.department ?? "--"}</p>
           </div>
           <div className="mt-4 bg-slate-50 rounded-xl p-4">
-            <p className="text-sm text-slate-500">Doctor</p>
+            <p className="text-sm text-slate-500">Next appointment</p>
             <p className="text-base font-semibold text-slate-900">
               {data?.upcoming_appointments?.[0]?.doctor ?? "--"}
             </p>
             <p className="text-sm text-slate-600 mt-1">
-              {data?.upcoming_appointments?.[0]?.department ?? "--"} | {data?.upcoming_appointments?.[0]?.time ?? "--"}
+              {data?.upcoming_appointments?.[0]
+                ? `${data.upcoming_appointments[0].department} | ${data.upcoming_appointments[0].date} at ${data.upcoming_appointments[0].time}`
+                : ""}
             </p>
-            <p className="text-sm text-slate-500 mt-2">{data?.upcoming_appointments?.[0]?.complaint ?? "No upcoming appointment"}</p>
+            <p className="text-sm text-slate-500 mt-2">{data?.upcoming_appointments?.length ? data.upcoming_appointments[0].complaint : "No upcoming appointment"}</p>
           </div>
         </div>
 
         <div className="bg-white border border-slate-200 rounded-2xl p-6">
           <h3 className="text-lg font-semibold text-slate-900">Current medications</h3>
+          {data?.current_medications?.length === 0 && <p className="mt-4 text-sm text-slate-500">None recorded.</p>}
           <ul className="mt-4 space-y-2">
             {data?.current_medications?.map((item) => (
               <li key={item.name} className="text-sm text-slate-600">
@@ -159,6 +135,7 @@ const PatientDashboard = () => {
         <div className="bg-white border border-slate-200 rounded-2xl p-6">
           <h3 className="text-lg font-semibold text-slate-900">Recent prescriptions</h3>
           <div className="mt-4 space-y-3">
+            {data?.recent_prescriptions?.length === 0 && <p className="text-sm text-slate-500">None recorded.</p>}
             {data?.recent_prescriptions?.map((prescription) => (
               <div key={prescription.id} className="rounded-2xl bg-slate-50 p-4">
                 <p className="font-semibold text-slate-900">{prescription.doctor}</p>
@@ -174,6 +151,7 @@ const PatientDashboard = () => {
         <div className="bg-white border border-slate-200 rounded-2xl p-6">
           <h3 className="text-lg font-semibold text-slate-900">Recent consultations</h3>
           <div className="mt-4 space-y-3">
+            {data?.recent_consultations?.length === 0 && <p className="text-sm text-slate-500">None recorded.</p>}
             {data?.recent_consultations?.map((consultation) => (
               <div key={consultation.id} className="rounded-2xl bg-slate-50 p-4">
                 <p className="font-semibold text-slate-900">{consultation.doctor}</p>
@@ -189,12 +167,12 @@ const PatientDashboard = () => {
       <div className="bg-white border border-slate-200 rounded-2xl p-6">
         <div className="flex items-center justify-between mb-4">
           <h3 className="text-lg font-semibold text-slate-900">My Appointments</h3>
-          <a
-            href="/patient/book-appointment"
+          <Link
+            to="/patient/book"
             className="text-sm text-blue-600 hover:text-blue-700 font-semibold"
           >
             Book New Appointment →
-          </a>
+          </Link>
         </div>
         
         {/* Upcoming Appointments */}
@@ -342,6 +320,8 @@ const PatientDashboard = () => {
           </div>
         </div>
       </div>
+      </div>
+      </LoadState>
     </div>
   );
 };
