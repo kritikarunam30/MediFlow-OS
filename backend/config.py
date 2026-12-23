@@ -32,11 +32,7 @@ class Config:
     """Configuration management for API keys and settings"""
     
     def __init__(self):
-        # IBM Watson Speech-to-Text Configuration
-        self.ibm_api_key = _clean_env("IBM_SPEECH_TO_TEXT_API_KEY")
-        self.ibm_url = _clean_env("IBM_SPEECH_TO_TEXT_URL")
-        
-        # Grok / Groq API Configuration (fallback for speech-to-text)
+        # Speech-to-text
         self.grok_api_key = _clean_env("GROK_API_KEY") or _clean_env("XAI_API_KEY")
         self.groq_api_key = _clean_env("GROQ_API_KEY")
         
@@ -86,10 +82,6 @@ class Config:
         # Upper bound on AI requests per day across all users (in-memory).
         self.ai_daily_limit = int(_clean_env("AI_DAILY_LIMIT") or 200)
     
-    def is_configured(self) -> bool:
-        """Check if the app has the minimum AI configuration available"""
-        return bool(self.gemini_api_key and (self.is_ibm_configured() or self.is_grok_configured()))
-    
     def is_gemini_configured(self) -> bool:
         """Check if Gemini API is configured"""
         return bool(self.gemini_api_keys)
@@ -98,17 +90,9 @@ class Config:
         """Return Gemini API keys in priority order."""
         return list(self.gemini_api_keys)
     
-    def is_ibm_configured(self) -> bool:
-        """Check if IBM Watson is configured"""
-        return bool(self.ibm_api_key and self.ibm_url)
-    
-    def is_grok_configured(self) -> bool:
-        """Check if Grok / Groq fallback is configured"""
-        return bool(self.grok_api_key or self.groq_api_key)
-
     def is_speech_configured(self) -> bool:
-        """Check if at least one speech-to-text provider is configured"""
-        return self.is_ibm_configured() or self.is_grok_configured()
+        """Check if a speech-to-text key is configured"""
+        return bool(self.grok_api_key or self.groq_api_key)
     
     def is_twilio_configured(self) -> bool:
         """Check if Twilio WhatsApp is configured"""

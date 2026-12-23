@@ -38,7 +38,7 @@ Department patient counts and wait times come from the seed script.
 
 - Frontend: React 18, React Router, Vite, Tailwind CSS
 - Backend: FastAPI, SQLAlchemy, Alembic; SQLite locally, Postgres supported
-- AI: Google Gemini for notes; Groq Whisper or IBM Watson for transcription; Prophet for the forecast
+- AI: Google Gemini for notes; Groq Whisper for transcription; Prophet for the forecast
 
 ## Run it locally
 

@@ -63,7 +63,7 @@ def post_doctor_scribe_audio(
     with tempfile.NamedTemporaryFile(delete=False, suffix=AUDIO_TYPES[content_type]) as temp_file:
         temp_file.write(content)
     try:
-        return DoctorService.draft_notes_from_audio(temp_file.name, content_type, patient)
+        return DoctorService.draft_notes_from_audio(temp_file.name, patient)
     finally:
         os.unlink(temp_file.name)
 

@@ -14,8 +14,6 @@ psycopg[binary]==3.3.10
 
 # AI and forecasting
 google-genai==2.3.0
-ibm-watson==11.2.0
-ibm-cloud-sdk-core==3.24.4
 openai==2.37.0
 prophet==1.3.0
 pandas==3.0.3

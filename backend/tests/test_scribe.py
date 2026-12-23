@@ -113,8 +113,8 @@ def test_websocket_transcribes_for_a_doctor(anonymous, sign_in, monkeypatch):
     import routers.websocket_scribe as module
 
     class Speech:
-        def transcribe_audio_stream(self, audio, content_type):
-            return {"formatted_transcript": f"{len(audio)} bytes"}
+        def transcribe_recording(self, audio):
+            return f"{len(audio)} bytes"
 
     monkeypatch.setattr(config, "groq_api_key", "fake")
     monkeypatch.setattr(module, "get_speech_service", lambda: Speech())

@@ -230,17 +230,16 @@ class DoctorService:
         return {"mode": "unavailable", "transcript": transcript, **draft_without_ai(transcript)}
 
     @staticmethod
-    def draft_notes_from_audio(audio_path: str, content_type: str, patient: Patient) -> Dict:
+    def draft_notes_from_audio(audio_path: str, patient: Patient) -> Dict:
         from services.speech_to_text_service import get_speech_service
 
         if not config.is_speech_configured():
             raise HTTPException(503, "Audio transcription is not set up. Type or paste the transcript instead.")
         try:
-            result = get_speech_service().transcribe_audio_file(audio_path, content_type)
+            transcript = get_speech_service().transcribe_file(audio_path)
         except Exception:
             logger.exception("Transcription failed")
             raise HTTPException(502, "The recording could not be transcribed. Try again or type the transcript.")
-        transcript = result["formatted_transcript"].strip()
         if not transcript:
             raise HTTPException(422, "No speech was found in the recording")
         return DoctorService.draft_notes(transcript, patient)

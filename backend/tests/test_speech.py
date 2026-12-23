@@ -1,3 +1,5 @@
+from types import SimpleNamespace
+
 import pytest
 
 from config import config
@@ -5,50 +7,27 @@ from services import speech_to_text_service
 from services.speech_to_text_service import SpeechToTextService
 
 
-def service(monkeypatch, fallback_configured=True):
-    monkeypatch.setattr(config, "is_grok_configured", lambda: fallback_configured)
-    speech = SpeechToTextService.__new__(SpeechToTextService)
-    speech.use_groq = False
-    speech.groq_client = object()
-    speech._transcribe_with_groq = lambda audio: {"formatted_transcript": "from the fallback"}
-    return speech
+def test_a_key_is_required(monkeypatch):
+    monkeypatch.setattr(config, "groq_api_key", "")
+    monkeypatch.setattr(config, "grok_api_key", "")
+    assert not config.is_speech_configured()
+    with pytest.raises(ValueError):
+        SpeechToTextService()
 
 
-def test_recording_falls_back_even_if_another_request_switched_first(monkeypatch):
-    speech = service(monkeypatch)
+def test_recording_is_sent_as_webm_with_a_timeout(monkeypatch):
+    options, sent = {}, {}
 
-    class RejectedIBM:
-        def recognize(self, **_):
-            speech.use_groq = True  # another doctor's request switched while this one waited
-            raise RuntimeError("key rejected")
+    def create(model, file):
+        sent.update(model=model, name=file.name, audio=file.read())
+        return SimpleNamespace(text="  a dry cough  ")
 
-    speech.speech_to_text = RejectedIBM()
-    assert speech.transcribe_audio_stream(b"audio")["formatted_transcript"] == "from the fallback"
+    def client(**kwargs):
+        options.update(kwargs)
+        return SimpleNamespace(audio=SimpleNamespace(transcriptions=SimpleNamespace(create=create)))
 
-
-def test_failure_without_a_fallback_is_reported(monkeypatch):
-    speech = service(monkeypatch, fallback_configured=False)
-
-    class RejectedIBM:
-        def recognize(self, **_):
-            raise RuntimeError("key rejected")
-
-    speech.speech_to_text = RejectedIBM()
-    with pytest.raises(RuntimeError):
-        speech.transcribe_audio_stream(b"audio")
-
-
-def test_rejected_ibm_key_is_found_at_creation(monkeypatch):
-    class RejectedKey:
-        def __init__(self, key):
-            self.token_manager = self
-
-        def get_token(self):
-            raise RuntimeError("key rejected")
-
-    monkeypatch.setattr(speech_to_text_service, "IAMAuthenticator", RejectedKey)
-    for name, value in {"ibm_api_key": "x", "ibm_url": "https://example.test", "grok_api_key": "", "groq_api_key": "x"}.items():
-        monkeypatch.setattr(config, name, value)
-    speech = SpeechToTextService()
-    assert speech.use_groq
-    assert speech.speech_to_text is None
+    monkeypatch.setattr(config, "groq_api_key", "fake")
+    monkeypatch.setattr(speech_to_text_service, "OpenAI", client)
+    assert SpeechToTextService().transcribe_recording(b"audio") == "a dry cough"
+    assert sent == {"model": "whisper-large-v3", "name": "audio.webm", "audio": b"audio"}
+    assert "groq.com" in options["base_url"] and options["timeout"] <= 30

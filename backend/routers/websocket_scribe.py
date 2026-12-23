@@ -70,10 +70,9 @@ async def websocket_scribe_endpoint(websocket: WebSocket):
                     break
 
         # Transcription blocks, so keep it off the event loop that serves everyone else.
-        result = await run_in_threadpool(
-            lambda: get_speech_service().transcribe_audio_stream(bytes(audio), content_type="audio/webm")
-        ) if audio else {}
-        transcript = (result.get("formatted_transcript") or "").strip()
+        transcript = await run_in_threadpool(
+            lambda: get_speech_service().transcribe_recording(bytes(audio))
+        ) if audio else ""
         if not transcript:
             return await fail("No speech could be transcribed. Try again or type the transcript.", 1011)
         await websocket.send_json({"type": "transcript_final", "transcript": transcript})
