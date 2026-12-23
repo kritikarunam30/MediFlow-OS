@@ -10,8 +10,9 @@ from sqlalchemy.orm import Session
 from database.connection import get_db
 from database.models import Doctor
 from rate_limit import limit_ai
-from schemas import AppointmentStatusUpdate, SaveConsultation, ScribeRequest
+from schemas import AppointmentStatusUpdate, AskQuestion, SaveConsultation, ScribeRequest
 from security import require_doctor
+from services import assistant_service, patient_record
 from services.doctor_service import DoctorService
 from services.speech_to_text_service import MAX_AUDIO_BYTES
 
@@ -34,13 +35,26 @@ def get_doctor_patients(doctor: Doctor = Depends(require_doctor), db: Session = 
     return DoctorService.get_doctor_patients(db, doctor)
 
 
+@router.get("/patients/{patient_id}/record")
+def get_patient_record(patient_id: int, doctor: Doctor = Depends(require_doctor), db: Session = Depends(get_db)):
+    return patient_record.load(db, doctor, DoctorService.get_own_patient(db, doctor, patient_id))
+
+
+@router.post("/patients/{patient_id}/ask", dependencies=[Depends(limit_ai)])
+def ask_about_patient(
+    patient_id: int, payload: AskQuestion, doctor: Doctor = Depends(require_doctor), db: Session = Depends(get_db)
+):
+    """Answer a question from this patient's records, citing them. Reads only; changes nothing."""
+    return assistant_service.ask(db, doctor, patient_id, payload.question)
+
+
 @router.post("/scribe", dependencies=[Depends(limit_ai)])
 def post_doctor_scribe(
     payload: ScribeRequest, doctor: Doctor = Depends(require_doctor), db: Session = Depends(get_db)
 ):
     """Draft notes from a transcript. Nothing is saved until the doctor approves it."""
     patient = DoctorService.get_own_patient(db, doctor, payload.patient_id)
-    return DoctorService.draft_notes(payload.transcript, patient)
+    return DoctorService.draft_notes(db, doctor, patient, payload.transcript)
 
 
 @router.post("/scribe/audio", dependencies=[Depends(limit_ai)])
@@ -63,7 +77,7 @@ def post_doctor_scribe_audio(
     with tempfile.NamedTemporaryFile(delete=False, suffix=AUDIO_TYPES[content_type]) as temp_file:
         temp_file.write(content)
     try:
-        return DoctorService.draft_notes_from_audio(temp_file.name, patient)
+        return DoctorService.draft_notes_from_audio(db, doctor, patient, temp_file.name)
     finally:
         os.unlink(temp_file.name)
 

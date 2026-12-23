@@ -97,6 +97,10 @@ class ScribeRequest(Body):
     patient_id: int
 
 
+class AskQuestion(Body):
+    question: text(500)
+
+
 class PrescribedMedication(Body):
     name: text(200)
     dosage: optional_text(200) = None
