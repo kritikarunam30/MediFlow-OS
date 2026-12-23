@@ -14,9 +14,11 @@ def spent_today(db: Session) -> float:
     return db.query(func.sum(AIUsage.cost_usd)).filter(AIUsage.day == clock.today()).scalar() or 0.0
 
 
-def check_budget(db: Session) -> None:
-    """Checked before each request, so requests already running can overshoot slightly."""
-    if spent_today(db) >= config.ai_daily_budget_usd:
+def check_budget(db: Session, unlogged: float = 0.0) -> None:
+    """Checked before each request, so requests already running can overshoot slightly.
+
+    `unlogged` is what the current request has spent so far."""
+    if spent_today(db) + unlogged >= config.ai_daily_budget_usd:
         raise HTTPException(429, "The AI spending limit for today has been reached. Try again tomorrow.")
 
 

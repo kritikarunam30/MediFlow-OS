@@ -8,6 +8,7 @@ from dataclasses import dataclass
 
 from google import genai
 from google.genai import types
+from pydantic import BaseModel
 
 from config import config
 
@@ -20,6 +21,12 @@ EMBEDDING_SIZE = 768
 # US dollars per million tokens on the paid tier, from ai.google.dev/gemini-api/docs/pricing
 # (read 23 December 2026). Used for the spending cap even while the free tier is in use.
 INPUT_PRICE, OUTPUT_PRICE, EMBEDDING_PRICE = 0.30, 2.50, 0.20
+
+# One retry when Google itself has a short outage. Quota errors are not retried: they move to the next key.
+HTTP_OPTIONS = types.HttpOptions(
+    timeout=30_000,
+    retry_options=types.HttpRetryOptions(attempts=2, initial_delay=1, http_status_codes=[500, 502, 503, 504]),
+)
 
 
 @dataclass
@@ -42,6 +49,14 @@ class Usage:
             + self.output_tokens * OUTPUT_PRICE
             + self.embedding_tokens * EMBEDDING_PRICE
         ) / 1_000_000
+
+
+def _usage(response) -> Usage:
+    used = response.usage_metadata
+    return Usage(
+        input_tokens=(used and used.prompt_token_count) or 0,
+        output_tokens=((used and used.candidates_token_count) or 0) + ((used and used.thoughts_token_count) or 0),
+    )
 
 
 class Gemini:
@@ -77,16 +92,14 @@ class Gemini:
                 max_output_tokens=max_output_tokens,
                 response_mime_type="application/json",
                 response_schema=schema,
-                http_options=types.HttpOptions(timeout=30_000),
+                http_options=HTTP_OPTIONS,
             ),
         ))
-        used = response.usage_metadata
-        usage = Usage(
-            input_tokens=(used and used.prompt_token_count) or 0,
-            output_tokens=((used and used.candidates_token_count) or 0) + ((used and used.thoughts_token_count) or 0),
-        )
         text = response.text or ""
-        return json.loads(text[text.find("{"): text.rfind("}") + 1]), usage
+        return json.loads(text[text.find("{"): text.rfind("}") + 1]), _usage(response)
+
+    def start_tool_chat(self, system: str, tools: dict[str, type[BaseModel]], request: str) -> "ToolChat":
+        return ToolChat(self, system, tools, request)
 
     def embed(self, texts: list[str]) -> tuple[list[list[float]], Usage]:
         """One vector per text. Each text counts separately against the per-minute quota."""
@@ -94,7 +107,7 @@ class Gemini:
             model=EMBEDDING_MODEL,
             contents=[types.Content(parts=[types.Part(text=text)]) for text in texts],
             config=types.EmbedContentConfig(
-                output_dimensionality=EMBEDDING_SIZE, http_options=types.HttpOptions(timeout=30_000)
+                output_dimensionality=EMBEDDING_SIZE, http_options=HTTP_OPTIONS
             ),
         ))
         vectors = [item.values for item in response.embeddings]
@@ -102,6 +115,45 @@ class Gemini:
             raise ValueError("Gemini returned a different number of vectors than texts")
         # The API reports no token count for embeddings, so estimate four characters per token.
         return vectors, Usage(embedding_tokens=sum(len(text) for text in texts) // 4)
+
+
+class ToolChat:
+    """A conversation in which the model may only call the given tools.
+
+    The caller runs the tools and passes the results back, so it stays in control of every step.
+    """
+
+    def __init__(self, gemini: Gemini, system: str, tools: dict[str, type[BaseModel]], request: str):
+        self._gemini = gemini
+        self._history = [types.Content(role="user", parts=[types.Part(text=request)])]
+        self._config = types.GenerateContentConfig(
+            system_instruction=system,
+            max_output_tokens=1024,
+            tools=[types.Tool(function_declarations=[
+                types.FunctionDeclaration(
+                    name=name, description=args.__doc__, parameters_json_schema=args.model_json_schema()
+                ) for name, args in tools.items()
+            ])],
+            tool_config=types.ToolConfig(function_calling_config=types.FunctionCallingConfig(mode="ANY")),
+            # The SDK must never run a function by itself.
+            automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
+            http_options=HTTP_OPTIONS,
+        )
+
+    def next(self, results: list[tuple[str, dict]] | None = None) -> tuple[list[tuple[str, dict]], Usage]:
+        """Send the results of the last calls, and return the calls the model wants next."""
+        if results:
+            self._history.append(types.Content(role="user", parts=[
+                types.Part.from_function_response(name=name, response=result) for name, result in results
+            ]))
+        response = self._gemini._call("generate", lambda client: client.models.generate_content(
+            model=MODEL, contents=self._history, config=self._config
+        ))
+        calls = [(call.name or "", dict(call.args or {})) for call in response.function_calls or []]
+        if calls:
+            # Sent back unchanged: it holds signatures the model needs for its next turn.
+            self._history.append(response.candidates[0].content)
+        return calls, _usage(response)
 
 
 _gemini: Gemini | None = None

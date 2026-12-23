@@ -139,3 +139,44 @@ def test_other_roles_cannot_use_up_the_daily_allowance(sign_in, lakshmi, monkeyp
     for who in ("lakshmi", "admin.main"):
         assert sign_in(who).post("/api/doctor/scribe", json=body).status_code == 403
     assert sign_in("dr.meera").post("/api/doctor/scribe", json=body).status_code == 200
+
+
+def test_a_short_google_outage_is_retried_once(monkeypatch):
+    """Runs the real Google client against a local stand-in for its server."""
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    from google import genai
+
+    from services import gemini
+
+    seen = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            seen.append(self.path)
+            code, body = (503, b'{"error": {"code": 503, "message": "overloaded", "status": "UNAVAILABLE"}}')
+            if len(seen) == 2:
+                code, body = 200, b'{"candidates": [{"content": {"role": "model", "parts": [{"text": "{\\"ok\\": 1}"}]}}]}'
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        monkeypatch.setattr(config, "gemini_api_keys", [])
+        service = Gemini()
+        monkeypatch.setattr(gemini, "HTTP_OPTIONS", gemini.HTTP_OPTIONS.model_copy(
+            update={"base_url": f"http://127.0.0.1:{server.server_port}"}))
+        service._clients = [genai.Client(api_key="fake")]
+        assert service.generate_json("hello")[0] == {"ok": 1} and len(seen) == 2
+    finally:
+        server.shutdown()
+        server.server_close()
