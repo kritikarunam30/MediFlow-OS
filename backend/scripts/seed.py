@@ -275,6 +275,8 @@ def seed(db, password: str) -> None:
             db.add_all([visit, consultation])
 
         # Two patients per doctor: one seen today, one in the coming week
+        if user == "imran":
+            continue  # nothing booked, so the demo can show a follow-up being booked
         if i % 2 == 0:
             when = datetime.combine(today, time(16, 30))
         else:
