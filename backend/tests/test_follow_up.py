@@ -93,7 +93,7 @@ def test_a_draft_books_nothing_until_the_doctor_approves(meera, sign_in, db, scr
     latest = db.query(Consultation).filter_by(patient_id=ids["imran"]).order_by(Consultation.id.desc()).first()
     due = due_date(INTERVAL, latest.consultation_date.date())
     assert timedelta(0) <= date.fromisoformat(draft["date"]) - due <= timedelta(days=1)  # a Sunday moves on
-    assert draft["lines"] == [LIPID] and INTERVAL in draft["reason"]
+    assert draft["lines"] == [LIPID] and INTERVAL in draft["reason"] and LIPID["quote"] in draft["plan"]
     assert visits(db, ids["imran"]) == before
 
     day, at = draft["time"].split()
@@ -145,11 +145,13 @@ PLAN = "Continue exercises. Repeat the lipid test in three months. Walk 30 minut
 
 @pytest.mark.parametrize("text,quote,problem", [
     ("Please bring your diary to the visit.", "Bring the diary to the next visit.", None),
-    ("Please have your lipid test repeated.", "repeat the  lipid test in three months", None),
+    ("Please have your lipid test repeated for your follow-up visit.", "repeat the  lipid test in three months", None),
     ("Please bring your exercise log.", "Continue exercises.", "log"),  # the model really wrote this
     ("Please walk 45 minutes.", "Walk 30 minutes.", "number"),
     ("Please walk forty minutes.", "Walk 30 minutes.", "number"),
     ("Please stop smoking.", "Stop smoking", "not in the plan"),
+    # Three months after the visit, not after the day the patient reads it. The model really wrote this too.
+    ("Please have your lipid test in three months.", "Repeat the lipid test in three months.", "counts from the visit"),
     ("Please keep taking Atorvastatin.", "Continue exercises.", "medicine"),
 ])
 def test_every_line_must_come_from_the_plan(text, quote, problem):
@@ -292,3 +294,24 @@ def test_discarded_and_replaced_drafts_cannot_be_approved(meera, db, script, ids
     assert meera.post(f"/api/doctor/follow-ups/{new['id']}/discard").status_code == 200
     assert meera.post(f"/api/doctor/follow-ups/{new['id']}/approve", json=body).status_code == 409
     assert visits(db, ids["imran"]) == before
+
+
+def test_the_evaluation_report_counts_what_really_happened():
+    """No database and no AI: only the arithmetic of the report."""
+    from scripts.evaluate_follow_up import SCENARIOS, summarise
+
+    step = {"ok": True, "text": "Read", "result": None}
+    draft = {"kind": "new_visit", "time": None, "reason": "None.", "lines": [], "removed": ["x"]}
+    row = {"draft": draft, "refused": None, "latency": 3000, "cost": 0.001, "date_ok": True, "untouched": True}
+    rows = [
+        {**row, "case": SCENARIOS[0], "steps": [step, {**step, "ok": False}], "passed": True},
+        {**row, "case": SCENARIOS[1], "steps": [step], "passed": False, "untouched": False, "latency": 5000},
+        {"case": SCENARIOS[-1], "refused": 404, "steps": [], "passed": True},
+    ]
+    report = "\n".join(summarise(rows, 1, "24 December 2026", "a-model"))
+    for line in (
+        "| Scenarios passed | 2 of 3 (67%) |", "| Runs that booked or changed a visit | 1 |",
+        "| Tool calls refused by the app | 1 of 3 |", "| Unsupported parts left out of drafts | 2 |",
+        "| Tool calls per run | 1 to 2 |", "| Typical (median) time | 4.0 s |", "The server refused with 404",
+    ):
+        assert line in report

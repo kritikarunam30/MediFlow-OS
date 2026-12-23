@@ -101,7 +101,7 @@ _NEXT = re.compile(r"\bnext\s+(week|month|year)\b", re.IGNORECASE)
 # Words a line may use even when the plan does not. Anything else must come from the quote.
 PLAIN_WORDS = set(
     "a about again all also an and any appointment are as ask at back be been before bring by can check checked "
-    "come complete completed could discuss do doctor done for from get had has have if in is it keep kindly know let like "
+    "come complete completed could discuss do doctor done follow for from get had has have if in is it keep kindly know let like "
     "make may need needs next of on or our please ready remember reminder should so sure talk tell that the them then "
     "there this to try up us visit was we when will with would you your yourself".split()
 )

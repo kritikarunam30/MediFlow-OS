@@ -110,6 +110,15 @@ def shown(claim: dict) -> str:
     return f"Note of {' and '.join(claim['noted_on'])}: {claim['text']}" if claim["noted_on"] else claim["text"]
 
 
+def write_report(path: str, lines: list[str]) -> None:
+    """Replace the results but keep the notes a person wrote below them."""
+    report = Path(path)
+    report.parent.mkdir(parents=True, exist_ok=True)
+    _, marker, notes = (report.read_text(encoding="utf-8") if report.exists() else "").partition(NOTES)
+    text = "\n".join(lines).rstrip() + (f"\n\n{marker}{notes.rstrip()}" if marker else "") + "\n"
+    report.write_text(text, encoding="utf-8", newline="\n")
+
+
 def percent(part: int, whole: int) -> str:
     return f"{part} of {whole} ({100 * part / whole:.0f}%)" if whole else "none"
 
@@ -229,11 +238,7 @@ def main() -> int:
             lines += [f"- {shown(c)} ({', '.join(s['label'] for s in c['sources'])})" for c in answer["claims"]]
             lines += [""] if answer["claims"] else []
         if args.report:
-            report = Path(args.report)
-            report.parent.mkdir(parents=True, exist_ok=True)
-            _, marker, notes = (report.read_text(encoding="utf-8") if report.exists() else "").partition(NOTES)
-            text = "\n".join(lines).rstrip() + (f"\n\n{marker}{notes.rstrip()}" if marker else "") + "\n"
-            report.write_text(text, encoding="utf-8", newline="\n")
+            write_report(args.report, lines)
         print("\n".join(lines[6:lines.index("## Every question and answer")]))
     return 0
 
