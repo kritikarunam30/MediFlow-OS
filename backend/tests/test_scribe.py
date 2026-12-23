@@ -1,3 +1,5 @@
+from types import SimpleNamespace
+
 import pytest
 from starlette.websockets import WebSocketDisconnect
 
@@ -5,7 +7,8 @@ import rate_limit
 from config import config
 from database.models import Patient
 from services import medical_ai_service
-from services.medical_ai_service import MedicalAIService, extract_prescribed_medications
+from services.gemini import Gemini
+from services.medical_ai_service import extract_prescribed_medications
 
 
 @pytest.fixture
@@ -35,7 +38,7 @@ def test_ai_failure_falls_back_to_the_blank_draft(sign_in, lakshmi, monkeypatch)
 
 def test_one_exhausted_key_does_not_block_the_others(monkeypatch):
     monkeypatch.setattr(config, "gemini_api_keys", [])
-    service = MedicalAIService()
+    service = Gemini()
     calls = []
 
     class Client:
@@ -46,14 +49,16 @@ def test_one_exhausted_key_does_not_block_the_others(monkeypatch):
             calls.append(self.name)
             if self.error:
                 raise self.error
-            return type("R", (), {"text": '{"soap_notes": "ok"}'})()
+            used = SimpleNamespace(prompt_token_count=1_000_000, candidates_token_count=100_000, thoughts_token_count=0)
+            return SimpleNamespace(text='{"soap_notes": "ok"}', usage_metadata=used)
 
     quota = RuntimeError("quota")
     quota.code = 429
-    service._clients, service._paused_until = [Client("a", quota), Client("b")], [0.0, 0.0]
-    assert service.analyze("one")["notes"] == "ok"
-    assert service.analyze("two")["notes"] == "ok"
-    assert calls == ["a", "b", "b"]
+    service._clients = [Client("a", quota), Client("rejected", RuntimeError("API_KEY_INVALID")), Client("b")]
+    data, usage = service.generate_json("one")
+    assert data == {"soap_notes": "ok"} and usage.cost_usd == pytest.approx(0.55)
+    service.generate_json("two")
+    assert calls == ["a", "rejected", "b", "b"]
 
 
 def test_speaker_label_is_not_mistaken_for_a_medicine():
@@ -126,3 +131,11 @@ def test_websocket_transcribes_for_a_doctor(anonymous, sign_in, monkeypatch):
         ws.send_bytes(b"de")
         ws.send_json({"command": "stop"})
         assert ws.receive_json() == {"type": "transcript_final", "transcript": "5 bytes"}
+
+
+def test_other_roles_cannot_use_up_the_daily_allowance(sign_in, lakshmi, monkeypatch):
+    monkeypatch.setattr(rate_limit.ai_total, "limit", 1)
+    body = {"patient_id": lakshmi, "transcript": "Hello"}
+    for who in ("lakshmi", "admin.main"):
+        assert sign_in(who).post("/api/doctor/scribe", json=body).status_code == 403
+    assert sign_in("dr.meera").post("/api/doctor/scribe", json=body).status_code == 200

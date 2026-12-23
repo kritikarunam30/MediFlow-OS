@@ -32,7 +32,7 @@ def _authorise(message: str) -> None:
         account = account_from_token(db, str(token))
         if account.role != "doctor":
             raise HTTPException(403, "Doctor access required")
-        rate_limit.count_ai_request(account)
+        rate_limit.count_ai_request(account, db)
 
 
 @router.websocket("/ws/scribe")

@@ -1,21 +1,12 @@
 """Drafts consultation notes from a transcript with Google Gemini."""
 
 import json
-import logging
 import re
 import threading
-import time
 from collections import OrderedDict
 from typing import Dict, List, Optional
 
-from google import genai
-from google.genai import types
-
-from config import config
-
-logger = logging.getLogger(__name__)
-
-MODEL = "gemini-2.5-flash-lite"
+from services.gemini import Usage, get_gemini
 
 
 def extract_prescribed_medications(transcript: str) -> List[Dict]:
@@ -119,47 +110,19 @@ class MedicalAIService:
     CACHE_SIZE = 50
 
     def __init__(self):
-        self._clients = [genai.Client(api_key=key) for key in config.get_gemini_api_keys()]
-        self._paused_until = [0.0] * len(self._clients)
         self._cache: OrderedDict = OrderedDict()
         self._lock = threading.Lock()
 
-    def _generate(self, prompt: str) -> str:
-        """Try each key in turn, pausing any key that has run out of quota."""
-        last_error: Exception = RuntimeError("All Gemini keys are paused after hitting their quota")
-        for index, client in enumerate(self._clients):
-            if time.time() < self._paused_until[index]:
-                continue
-            try:
-                response = client.models.generate_content(
-                    model=MODEL,
-                    contents=prompt,
-                    config=types.GenerateContentConfig(
-                        temperature=0.2,
-                        max_output_tokens=4096,
-                        response_mime_type="application/json",
-                        http_options=types.HttpOptions(timeout=30_000),
-                    ),
-                )
-                return response.text or ""
-            except Exception as error:
-                last_error = error
-                # Position only: key material must never reach the logs.
-                logger.warning("Gemini key #%d failed: %s", index + 1, type(error).__name__)
-                if getattr(error, "code", None) == 429:
-                    self._paused_until[index] = time.time() + 60
-        raise last_error
-
-    def analyze(self, transcript: str, patient_age: Optional[int] = None) -> Dict:
+    def analyze(self, transcript: str, patient_age: Optional[int] = None) -> tuple[Dict, Usage]:
+        """Draft notes and report what the request used. A cached result uses nothing."""
         # Age is part of the key, so one patient's result is never reused for another.
         cache_key = (transcript.strip(), patient_age)
         with self._lock:
             if cache_key in self._cache:
                 self._cache.move_to_end(cache_key)
-                return self._cache[cache_key]
+                return self._cache[cache_key], Usage()
 
-        text = self._generate(self._prompt(transcript, patient_age))
-        data = json.loads(text[text.find("{"): text.rfind("}") + 1])
+        data, usage = get_gemini().generate_json(self._prompt(transcript, patient_age))
         notes = data.get("soap_notes")
         if not isinstance(notes, str) or not notes.strip():
             raise ValueError("The AI response had no notes")
@@ -174,7 +137,7 @@ class MedicalAIService:
             self._cache[cache_key] = result
             while len(self._cache) > self.CACHE_SIZE:
                 self._cache.popitem(last=False)
-        return result
+        return result, usage
 
     @staticmethod
     def _prompt(transcript: str, patient_age: Optional[int]) -> str:
