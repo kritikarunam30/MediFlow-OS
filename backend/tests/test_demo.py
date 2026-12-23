@@ -157,7 +157,7 @@ def test_whatsapp_stays_off_in_demo_mode(monkeypatch):
 
 def test_seeded_histories_are_consistent(db):
     for patient in db.query(Patient).all():
-        assert db.query(Consultation).filter_by(patient_id=patient.id).count() == 3
+        assert db.query(Consultation).filter_by(patient_id=patient.id).count() >= 3
         active = db.query(Medication).filter_by(patient_id=patient.id, is_active=True).one()
         latest = max(patient_visit.consultation_date for patient_visit in
                      db.query(Consultation).filter_by(patient_id=patient.id))
