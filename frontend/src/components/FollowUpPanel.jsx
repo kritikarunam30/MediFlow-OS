@@ -115,6 +115,12 @@ const Draft = ({ draft, onDone }) => {
         <p>{draft.message.after}</p>
       </div>
 
+      {draft.plan && (
+        <div className="text-xs text-slate-600">
+          <p className="font-semibold">Your latest plan, to check that nothing is missing</p>
+          <p className="mt-1 whitespace-pre-line">{draft.plan}</p>
+        </div>
+      )}
       {draft.lines.length > 0 && (
         <div className="text-xs text-slate-600">
           <p className="font-semibold">Where the extra lines come from</p>
