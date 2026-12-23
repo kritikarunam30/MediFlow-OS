@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -161,6 +161,7 @@ describe("patient record and assistant", () => {
     labs: [{ id: "lab-3", date: "2026-12-02", name: "Systolic BP", value: "138", unit: "mmHg" }],
     visits: [{ id: "note-5", date: "2026-12-02", notes: "SUBJECTIVE:\nAnkle swelling" }],
     changes: null,
+    follow_ups: [],
   };
   const answer = (over) => ({ status: "answered", message: null, claims: [], removed_claims: 0, incomplete: false, retrieved: [], ...over });
   const start = (reply) => {
@@ -211,6 +212,105 @@ describe("patient record and assistant", () => {
     open("/doctor/patients/8");
     expect(await screen.findByRole("alert")).toHaveTextContent("Patient not found");
     expect(screen.queryByText("MediFlow Assistant")).toBeNull();
+  });
+});
+
+describe("follow-up", () => {
+  const record = (over) => ({
+    patient: { id: "patient-7", name: "Asha Test", age: 40, blood_group: "O+", allergies: null },
+    diagnoses: [], vaccinations: [], upcoming: [], medications: [], labs: [], changes: null, follow_ups: [],
+    visits: [{ id: "note-5", date: "2026-12-01", notes: "PLAN:\nRepeat the test in three months" }], ...over,
+  });
+  const draft = (over) => ({
+    id: 3, kind: "new_visit", time: "2027-03-01 11:00", date: "2027-03-01", reason: "The plan says three months.", source: "note-5",
+    lines: [{ text: "Please have your test repeated.", quote: "Repeat the test in three months" }], removed: [], failure: null,
+    message: { before: "Dear Asha Test,\n\nPlease come for a follow-up visit with Dr. Test on {time}.", after: "Please contact the hospital." },
+    ...over,
+  });
+  const step = { tool: "list_booked_visits", input: {}, text: "Found no booked visit", result: [], ok: true };
+  const refused = { tool: "submit_draft", input: {}, text: "Refused by the app", result: "it names a medicine", ok: false };
+  const stream = (...events) => events.map((event) => `${JSON.stringify(event)}\n`).join("");
+  const start = async (made, extra = {}) => {
+    writeSession(doctorSession);
+    let approved = false;
+    routes = {
+      "GET /api/doctor/patients/7/record": () =>
+        record(approved ? { follow_ups: [{ id: "follow-up-3", date: "2027-03-01 11:00", text: "Dear Asha Test", delivery: "Simulated: not sent" }] } : {}),
+      "POST /api/doctor/patients/7/follow-up": stream(
+        { type: "step", step }, { type: "step", step: refused }, { type: "draft", follow_up: made }
+      ),
+      "GET /api/doctor/free-times": { free_times: ["09:00", "11:00"] },
+      "POST /api/doctor/follow-ups/3/approve": () => {
+        approved = true;
+        return { message: "Visit booked.", follow_up: { text: "Dear Asha Test", delivery: "Simulated: not sent" } };
+      },
+      "POST /api/doctor/follow-ups/3/discard": { message: "Discarded. Nothing was booked." },
+      ...extra,
+    };
+    open("/doctor/patients/7");
+    await userEvent.click(await screen.findByRole("button", { name: "Prepare a follow-up" }));
+  };
+  const posts = () => sent.filter((r) => r.key.startsWith("POST")).map((r) => r.key);
+
+  it("shows the steps and books only what the doctor approved", async () => {
+    await start(draft());
+    expect(await screen.findByText("Found no booked visit")).toBeInTheDocument();
+    expect(screen.getByText("Refused by the app: it names a medicine")).toBeInTheDocument();
+    expect(screen.getByText(/on Monday, 1 March 2027 at 11:00 AM/)).toBeInTheDocument();
+    expect(screen.getByText(/restates your plan: “Repeat the test in three months”/)).toBeInTheDocument();
+    expect(posts()).toEqual(["POST /api/doctor/patients/7/follow-up"]);
+
+    await userEvent.selectOptions(await screen.findByLabelText("Time"), "09:00");
+    expect(screen.getByText(/on Monday, 1 March 2027 at 9:00 AM/)).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Extra lines for the patient"), " Thank you.");
+    await userEvent.click(screen.getByRole("button", { name: "Approve and book" }));
+    expect(await screen.findByText("Visit booked.")).toBeInTheDocument();
+    expect(sent.find((r) => r.key.endsWith("/approve")).body).toEqual({
+      appointment_date: "2027-03-01", appointment_time: "09:00", note: "Please have your test repeated. Thank you.",
+    });
+    expect(await screen.findByRole("heading", { name: "Approved follow-ups" })).toBeInTheDocument();
+    expect(screen.getAllByText("Simulated: not sent").length).toBe(2);
+  });
+
+  it("makes the doctor choose when there is no date, also after a failure", async () => {
+    await start(draft({ time: null, date: null, lines: [], failure: "The assistant is unavailable right now." }));
+    expect(await screen.findByText(/You can finish this by hand/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Approve and book" })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2027-01-04" } });
+    await screen.findByRole("option", { name: "09:00" });
+    await userEvent.selectOptions(screen.getByLabelText("Time"), "09:00");
+    expect(screen.getByRole("button", { name: "Approve and book" })).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+    expect(await screen.findByText("Discarded. Nothing was booked.")).toBeInTheDocument();
+    expect(posts().some((key) => key.endsWith("/approve"))).toBe(false);
+  });
+
+  it("keeps the draft when the time was taken meanwhile", async () => {
+    await start(draft(), { "POST /api/doctor/follow-ups/3/approve": () => { throw httpError(409, "Selected time slot is not available"); } });
+    await screen.findByRole("option", { name: "11:00" });
+    routes["GET /api/doctor/free-times"] = { free_times: ["09:00"] };
+    await userEvent.click(screen.getByRole("button", { name: "Approve and book" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Selected time slot is not available");
+    await waitFor(() => expect(screen.queryByRole("option", { name: "11:00" })).toBeNull());
+    expect(screen.getByRole("button", { name: "Approve and book" })).toBeDisabled();
+  });
+
+  it("approves a reminder without asking for a time", async () => {
+    await start(draft({ kind: "reminder", time: "2026-12-29 16:30", date: null }));
+    expect(await screen.findByText(/on Tuesday, 29 December 2026 at 4:30 PM/)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Date")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Approve reminder" }));
+    await screen.findByText("Visit booked.");
+    expect(sent.find((r) => r.key.endsWith("/approve")).body).toEqual({ note: "Please have your test repeated." });
+  });
+
+  it("shows the server's reason when it refuses to start", async () => {
+    await start(draft(), {
+      "POST /api/doctor/patients/7/follow-up": () => {
+        throw Object.assign(new Error("429"), { response: { status: 429, data: '{"detail":"Too many AI requests."}' } });
+      },
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Too many AI requests.");
   });
 });
 

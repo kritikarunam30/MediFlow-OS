@@ -4,9 +4,10 @@ import { Link, useParams } from "react-router-dom";
 
 import { getPatientRecord } from "../../api/index.js";
 import AssistantPanel from "../../components/AssistantPanel.jsx";
+import FollowUpPanel from "../../components/FollowUpPanel.jsx";
 import LoadState from "../../components/LoadState.jsx";
 import Navbar from "../../components/Navbar.jsx";
-import { showDates } from "../../dates.js";
+import { showDates, showTime } from "../../dates.js";
 import useLoad from "../../hooks/useLoad.js";
 
 // The scroll margin keeps a linked item clear of the demo label at the top.
@@ -55,6 +56,7 @@ const PatientRecord = () => {
             </dl>
 
             <AssistantPanel key={patientId} patientId={patientId} />
+            <FollowUpPanel key={`follow-up-${patientId}`} patientId={patientId} onChange={reload} />
 
             {data.changes && (
               <Card
@@ -88,6 +90,18 @@ const PatientRecord = () => {
                 </Card>
               </div>
             </div>
+
+            {data.follow_ups.length > 0 && (
+              <Card title="Approved follow-ups" items={data.follow_ups}>
+                {(item) => (
+                  <li key={item.id} id={item.id} className={ITEM}>
+                    <h4 className="font-semibold text-slate-900">{showTime(item.date)}</h4>
+                    <p className="text-xs font-semibold text-amber-800">{item.delivery}</p>
+                    <p className="mt-1 whitespace-pre-line break-words">{item.text}</p>
+                  </li>
+                )}
+              </Card>
+            )}
 
             <Card title="Your visit notes" items={data.visits} empty="No visits with you yet.">
               {(item) => (

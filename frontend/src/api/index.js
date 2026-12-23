@@ -84,6 +84,39 @@ export const getDoctorPatients = () => api.get("/api/doctor/patients");
 export const getPatientRecord = (patientId) => api.get(`/api/doctor/patients/${patientId}/record`);
 export const askAboutPatient = (patientId, question) =>
   api.post(`/api/doctor/patients/${patientId}/ask`, { question });
+const jsonLines = (text, complete) => {
+  const lines = String(text ?? "").split("\n");
+  // While the answer is still arriving, the last line may be cut in half.
+  return (complete ? lines : lines.slice(0, -1)).filter(Boolean).map((line) => JSON.parse(line));
+};
+
+/** The server sends one line of JSON per step. `onProgress` gets all events so far. */
+export const prepareFollowUp = async (patientId, onProgress) => {
+  try {
+    const response = await api.post(`/api/doctor/patients/${patientId}/follow-up`, null, {
+      responseType: "text",
+      timeout: 120000,
+      onDownloadProgress: ({ event }) => {
+        if (event?.target?.status === 200) {
+          onProgress(jsonLines(event.target.responseText, false));
+        }
+      },
+    });
+    return jsonLines(response.data, true);
+  } catch (error) {
+    if (typeof error.response?.data === "string") {
+      try {
+        error.response.data = JSON.parse(error.response.data);
+      } catch {
+        // Not JSON, so the general message is used.
+      }
+    }
+    throw error;
+  }
+};
+export const getDoctorFreeTimes = (day) => api.get("/api/doctor/free-times", { params: { day } });
+export const approveFollowUp = (followUpId, payload) => api.post(`/api/doctor/follow-ups/${followUpId}/approve`, payload);
+export const discardFollowUp = (followUpId) => api.post(`/api/doctor/follow-ups/${followUpId}/discard`);
 export const getDoctorAppointmentsByStatus = () => api.get("/api/doctor/appointments-by-status");
 export const getDoctorAppointmentsRange = (startDate, endDate) =>
   api.get("/api/doctor/appointments-range", { params: { start_date: startDate, end_date: endDate } });
