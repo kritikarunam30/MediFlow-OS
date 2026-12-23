@@ -54,5 +54,3 @@ class Patient(Base):
             "created_at": self.created_at.isoformat() if self.created_at is not None else None,
             "updated_at": self.updated_at.isoformat() if self.updated_at is not None else None,
         }
-
-# Made with Bob

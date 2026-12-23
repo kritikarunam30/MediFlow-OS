@@ -1,7 +1,9 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, Activity, Users, Shield, Phone, FileText } from 'lucide-react';
 import StatCard from '../../components/StatCard';
 import Navbar from '../../components/Navbar.jsx';
+import LoadState from '../../components/LoadState.jsx';
+import SampleNotice from '../../components/SampleNotice.jsx';
 import {
   getAdminEmergencyAlerts,
   getAdminEmergencyProtocols,
@@ -9,6 +11,7 @@ import {
   getAdminEmergencyIncidents,
   getAdminEmergencyPredictions,
   acknowledgeEmergencyPrediction,
+  errorMessage,
 } from '../../api/index.js';
 
 export default function EmergencyControl() {
@@ -18,12 +21,12 @@ export default function EmergencyControl() {
   const [incidents, setIncidents] = useState([]);
   const [predictions, setPredictions] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [notice, setNotice] = useState(null);
 
-  useEffect(() => {
-    fetchEmergencyData();
-  }, []);
-
-  const fetchEmergencyData = async () => {
+  const fetchEmergencyData = useCallback(async () => {
+    setLoading(true);
+    setError(null);
     try {
       const [alertsRes, protocolsRes, contactsRes, incidentsRes, predictionsRes] = await Promise.all([
         getAdminEmergencyAlerts(),
@@ -37,20 +40,24 @@ export default function EmergencyControl() {
       setContacts(contactsRes.data.contacts || []);
       setIncidents(incidentsRes.data.incidents || []);
       setPredictions(predictionsRes.data.predictions || []);
-      setLoading(false);
-    } catch (error) {
-      console.error('Error fetching emergency data:', error);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
       setLoading(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    fetchEmergencyData();
+  }, [fetchEmergencyData]);
 
   const handleAcknowledgePrediction = async (patientId) => {
     try {
       await acknowledgeEmergencyPrediction(patientId);
       // Optimistically update
       setPredictions(prev => prev.map(p => p.patient_id === patientId ? { ...p, acknowledged: true } : p));
-    } catch (error) {
-      console.error('Failed to acknowledge prediction:', error);
+    } catch (err) {
+      setNotice(errorMessage(err));
     }
   };
 
@@ -75,22 +82,19 @@ export default function EmergencyControl() {
   };
 
   const activateProtocol = (protocolType) => {
-    if (confirm(`Are you sure you want to activate the ${protocolType} protocol?`)) {
-      console.log(`Activating ${protocolType} protocol...`);
-      // In a real app, this would trigger the protocol activation
-      alert(`${protocolType} protocol activated!`);
-    }
+    const name = protocols[protocolType]?.name ?? protocolType;
+    setNotice(`${name}: demonstration only. No staff or services were contacted.`);
   };
 
   const acknowledgeAlert = (alertId) => {
-    console.log(`Acknowledging alert ${alertId}`);
     setAlerts(alerts.filter(alert => alert.id !== alertId));
   };
 
-  if (loading) {
+  if (loading || error) {
     return (
-      <div className="flex items-center justify-center h-64">
-        <div className="text-black">Loading emergency control panel...</div>
+      <div className="space-y-6">
+        <Navbar title="Emergency Control" subtitle="Emergency Management" />
+        <LoadState loading={loading} error={error} onRetry={fetchEmergencyData} hasData={false} />
       </div>
     );
   }
@@ -102,8 +106,15 @@ export default function EmergencyControl() {
     <div className="space-y-6 text-black">
       <Navbar title="Emergency Control" subtitle="Emergency Management" />
 
+      <SampleNotice>
+        Everything on this page is sample data. Vitals are generated and scored by fixed rules, and nobody is contacted.
+      </SampleNotice>
+      {notice && (
+        <p role="status" className="rounded-xl border border-slate-300 bg-white p-3 text-sm">{notice}</p>
+      )}
+
       {/* Protocol Buttons */}
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <button
           onClick={() => activateProtocol('surge')}
           className="px-4 py-2 bg-orange-600 text-white rounded-xl hover:bg-orange-700 text-sm font-semibold"
@@ -120,12 +131,12 @@ export default function EmergencyControl() {
 
       {/* Auto-Alert for Critical Unacknowledged Predictions */}
       {predictions.some(p => p.risk_level === 'Critical' && !p.acknowledged) && (
-        <div className="bg-red-600 text-white px-6 py-4 rounded-xl shadow-lg flex items-center justify-between animate-pulse">
+        <div className="bg-red-600 text-white px-6 py-4 rounded-xl shadow-lg flex items-center justify-between">
           <div className="flex items-center gap-3">
             <AlertTriangle className="w-8 h-8" />
             <div>
-              <h3 className="font-bold text-lg">AI CRITICAL ALERT</h3>
-              <p>One or more patients are predicted to have a critical deterioration in vitals. Immediate doctor action required.</p>
+              <h3 className="font-bold text-lg">CRITICAL VITALS (SIMULATED)</h3>
+              <p>One or more simulated patients have readings in the critical range.</p>
             </div>
           </div>
         </div>
@@ -134,17 +145,17 @@ export default function EmergencyControl() {
       {/* Predictive Risk Analysis */}
       <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
         <h2 className="text-xl font-semibold text-black mb-4 flex items-center gap-2">
-          <Activity className="w-5 h-5 text-black-600" />
-          Predictive Risk Analysis (AI)
+          <Activity className="w-5 h-5 text-black" />
+          Vitals Risk Score (rule-based)
         </h2>
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
+          <table className="w-full min-w-[44rem] text-left text-sm">
             <thead className="bg-slate-50 border-b border-slate-200">
               <tr>
                 <th className="p-3 font-semibold text-black rounded-tl-lg">Patient</th>
                 <th className="p-3 font-semibold text-black">Latest Vitals</th>
-                <th className="p-3 font-semibold text-black">AI Risk Level</th>
-                <th className="p-3 font-semibold text-black">Reasoning</th>
+                <th className="p-3 font-semibold text-black">Risk Level</th>
+                <th className="p-3 font-semibold text-black">Rules triggered</th>
                 <th className="p-3 font-semibold text-black rounded-tr-lg">Action</th>
               </tr>
             </thead>
@@ -158,7 +169,7 @@ export default function EmergencyControl() {
                       HR: {latest.heart_rate} | BP: {latest.blood_pressure_sys}/{latest.blood_pressure_dia} | SpO2: {latest.spo2}%
                     </td>
                     <td className="p-3">
-                      <span className={`px-2 py-1 rounded-full text-xs font-semibold \${
+                      <span className={`px-2 py-1 rounded-full text-xs font-semibold ${
                         p.risk_level === 'Critical' ? 'bg-red-100 text-red-800 border border-red-200' :
                         p.risk_level === 'High' ? 'bg-orange-100 text-orange-800 border border-orange-200' :
                         p.risk_level === 'Moderate' ? 'bg-yellow-100 text-yellow-800 border border-yellow-200' :
@@ -167,7 +178,7 @@ export default function EmergencyControl() {
                         {p.risk_level} ({p.risk_score}/100)
                       </span>
                     </td>
-                    <td className="p-3 text-black max-w-xs truncate" title={p.anomaly_reason}>
+                    <td className="p-3 text-black max-w-xs" title={p.anomaly_reason}>
                       {p.anomaly_reason}
                     </td>
                     <td className="p-3">
@@ -235,8 +246,8 @@ export default function EmergencyControl() {
                   key={alert.id}
                   className={`border-l-4 p-4 rounded-lg ${getAlertColor(alert.level)}`}
                 >
-                  <div className="flex items-start justify-between">
-                    <div className="flex items-start gap-3 flex-1">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="flex items-start gap-3 flex-1 min-w-[12rem]">
                       <Icon className="w-6 h-6 mt-1" />
                       <div className="flex-1">
                         <div className="flex items-center gap-2 mb-1">
@@ -267,7 +278,7 @@ export default function EmergencyControl() {
                     </div>
                     <button
                       onClick={() => acknowledgeAlert(alert.id)}
-                      className="ml-4 px-3 py-1 bg-white text-black rounded hover:bg-gray-100 text-sm"
+                      className="px-3 py-1 bg-white text-black rounded hover:bg-gray-100 text-sm"
                     >
                       Acknowledge
                     </button>
@@ -333,9 +344,6 @@ export default function EmergencyControl() {
                     <p><strong>Availability:</strong> {contact.availability}</p>
                   </div>
                 </div>
-                <button className="px-3 py-1 bg-green-600 text-white rounded hover:bg-green-700 text-sm">
-                  Call
-                </button>
               </div>
             </div>
           ))}
@@ -352,7 +360,7 @@ export default function EmergencyControl() {
           <p className="text-black text-center py-8">No recent incidents</p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="min-w-full">
+            <table className="w-full min-w-[44rem]">
               <thead className="bg-gray-50">
                 <tr>
                   <th className="px-4 py-2 text-left text-sm font-semibold">Date</th>
@@ -394,5 +402,3 @@ export default function EmergencyControl() {
     </div>
   );
 }
-
-// Made with Bob

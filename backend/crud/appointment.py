@@ -5,6 +5,8 @@ CRUD operations for Appointment model
 from typing import List, Optional
 from datetime import datetime, date, timedelta
 from sqlalchemy.orm import Session
+
+import clock
 from database.models.appointment import Appointment
 from crud.base import CRUDBase
 
@@ -30,28 +32,9 @@ class CRUDAppointment(CRUDBase[Appointment]):
             Appointment.scheduled_time < end_dt
         ).order_by(Appointment.scheduled_time).all()
     
-    def get_today(self, db: Session, doctor_id: int) -> List[Appointment]:
-        """Get today's appointments for a doctor"""
-        today = datetime.now().date()
-        return db.query(Appointment).filter(
-            Appointment.doctor_id == doctor_id,
-            Appointment.scheduled_time >= today
-        ).order_by(Appointment.scheduled_time).all()
-    
     def get_by_status(self, db: Session, status: str) -> List[Appointment]:
         """Get appointments by status"""
         return db.query(Appointment).filter(Appointment.status == status).all()
-    
-    def get_active_for_doctor(self, db: Session, doctor_id: int) -> List[Appointment]:
-        """Get active appointments for a doctor (today's appointments that are not completed)"""
-        today = date.today()
-        tomorrow = today + timedelta(days=1)
-        return db.query(Appointment).filter(
-            Appointment.doctor_id == doctor_id,
-            Appointment.scheduled_time >= today,
-            Appointment.scheduled_time < tomorrow,
-            Appointment.status.in_(["Scheduled", "In Progress", "Active"])
-        ).order_by(Appointment.scheduled_time).all()
     
     def get_completed_for_doctor(self, db: Session, doctor_id: int) -> List[Appointment]:
         """Get completed appointments for a doctor"""
@@ -150,7 +133,7 @@ class CRUDAppointment(CRUDBase[Appointment]):
         
         while current_time < end_time:
             time_str = current_time.strftime("%H:%M")
-            if time_str not in booked_times:
+            if time_str not in booked_times and current_time > clock.now():
                 available_slots.append(time_str)
             current_time += timedelta(minutes=slot_duration)
         
@@ -185,5 +168,3 @@ class CRUDAppointment(CRUDBase[Appointment]):
 
 # Create instance
 appointment = CRUDAppointment(Appointment)
-
-# Made with Bob

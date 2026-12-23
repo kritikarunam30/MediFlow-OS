@@ -49,5 +49,3 @@ class CRUDDoctor(CRUDBase[Doctor]):
 
 # Create instance
 doctor = CRUDDoctor(Doctor)
-
-# Made with Bob

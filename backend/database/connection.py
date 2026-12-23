@@ -1,67 +1,44 @@
-"""
-Database connection and session management for MediFlow OS
-"""
+"""Database connection and session management."""
 
 import os
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker, declarative_base
 from pathlib import Path
 
-# Database configuration
-BASE_DIR = Path(__file__).resolve().parent.parent
-DATABASE_URL = f"sqlite:///{BASE_DIR}/mediflow.db"
+from sqlalchemy import create_engine
+from sqlalchemy.orm import declarative_base, sessionmaker
 
-# Create engine with SQLite-specific settings
-engine = create_engine(
-    DATABASE_URL,
-    connect_args={"check_same_thread": False},  # Needed for SQLite
-    echo=False  # Set to True for SQL query logging during development
+import config  # noqa: F401  (loads backend/.env before DATABASE_URL is read)
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+
+
+def normalise_url(url: str) -> str:
+    """Hosts hand out postgres:// or postgresql://; SQLAlchemy needs the driver name."""
+    for prefix in ("postgres://", "postgresql://"):
+        if url.startswith(prefix):
+            return "postgresql+psycopg://" + url[len(prefix):]
+    return url
+
+
+DATABASE_URL = normalise_url(
+    os.getenv("DATABASE_URL", "").strip() or f"sqlite:///{BASE_DIR / 'mediflow.db'}"
 )
 
-# Create session factory
-SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+if DATABASE_URL.startswith("sqlite"):
+    engine = create_engine(
+        DATABASE_URL, connect_args={"check_same_thread": False, "timeout": 15}
+    )
+else:
+    # pre_ping: free hosted databases sleep and silently drop idle connections.
+    engine = create_engine(DATABASE_URL, pool_pre_ping=True, pool_size=5, max_overflow=5)
 
-# Create base class for models
+SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
 
 def get_db():
-    """
-    Dependency function to get database session
-    Usage in FastAPI endpoints:
-        @app.get("/items")
-        def read_items(db: Session = Depends(get_db)):
-            ...
-    """
+    """FastAPI dependency that yields a session and always closes it."""
     db = SessionLocal()
     try:
         yield db
     finally:
         db.close()
-
-
-def init_db():
-    """
-    Initialize database by creating all tables
-    Should be called once during application startup
-    """
-    # Import all models here to ensure they are registered with Base
-    from database.models import (
-        department, doctor, patient, appointment,
-        queue, consultation, prescription, medical_record,
-        admin_user, department_chat
-    )
-    
-    Base.metadata.create_all(bind=engine)
-    print("✅ Database tables created successfully!")
-
-
-def drop_all_tables():
-    """
-    Drop all tables - USE WITH CAUTION!
-    Only for development/testing purposes
-    """
-    Base.metadata.drop_all(bind=engine)
-    print("⚠️  All database tables dropped!")
-
-# Made with Bob

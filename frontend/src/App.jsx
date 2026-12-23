@@ -1,4 +1,5 @@
-import { Navigate, Outlet, Route, Routes } from "react-router-dom";
+import { lazy, Suspense, useContext, useState } from "react";
+import { Navigate, Outlet, Route, Routes, useNavigate } from "react-router-dom";
 import {
   CalendarCheck,
   ClipboardList,
@@ -14,14 +15,13 @@ import {
   Users,
 } from "lucide-react";
 
+import DemoBar from "./components/DemoBar.jsx";
 import Sidebar from "./components/Sidebar.jsx";
 import Home from "./pages/Home.jsx";
 import AdminDashboard from "./pages/admin/AdminDashboard.jsx";
-import AdminLogin from "./pages/admin/AdminLogin.jsx";
 import CreateAccount from "./pages/admin/CreateAccount.jsx";
 import MedicineInventory from "./pages/admin/MedicineInventory.jsx";
 import QueueManager from "./pages/admin/QueueManager.jsx";
-import SurgePrediction from "./pages/admin/SurgePrediction.jsx";
 import LiveMap from "./pages/admin/LiveMap.jsx";
 import DeptChat from "./pages/admin/DeptChat.jsx";
 import EmergencyControl from "./pages/admin/EmergencyControl.jsx";
@@ -31,65 +31,46 @@ import AIScribe from "./pages/doctor/AIScribe.jsx";
 import PatientDashboard from "./pages/patient/PatientDashboard.jsx";
 import BookAppointment from "./pages/patient/BookAppointment.jsx";
 import HealthReport from "./pages/patient/HealthReport.jsx";
-import DoctorLogin from "./pages/doctor/DoctorLogin.jsx";
-import PatientLogin from "./pages/patient/PatientLogin.jsx";
+import Login from "./pages/Login.jsx";
 import PatientSignup from "./pages/patient/PatientSignup.jsx";
 import { AppContext } from "./context/AppContext.jsx";
-import { useContext } from "react";
-import { useNavigate } from "react-router-dom";
 
-const RoleLayout = ({ title, items, role }) => {
+// The chart library is large, so only visitors to this page download it.
+const SurgePrediction = lazy(() => import("./pages/admin/SurgePrediction.jsx"));
+
+const RoleLayout = ({ items, role }) => {
   const navigate = useNavigate();
-  const { setActiveRole } = useContext(AppContext);
+  const { activeRole, signOut } = useContext(AppContext);
+
+  if (activeRole !== role) {
+    return <Navigate to={`/${activeRole ?? role}${activeRole ? "" : "/login"}`} replace />;
+  }
 
   const handleRoleChange = (newRole) => {
-    setActiveRole(newRole);
+    // Each role is a separate account, so switching means signing in again.
+    signOut();
     navigate(`/${newRole}/login`);
   };
 
   return (
     <div className="min-h-screen bg-slate-50 flex">
       <Sidebar
-        title={title}
         items={items}
         currentRole={role}
         onRoleChange={handleRoleChange}
       />
-      <main className="flex-1 p-6 sm:p-8">
-        <Outlet />
+      <main className="flex-1 min-w-0 p-4 sm:p-8">
+        <Suspense fallback={<p role="status" className="text-sm text-slate-500">Loading…</p>}>
+          <Outlet />
+        </Suspense>
       </main>
     </div>
   );
 };
 
-const DoctorRoute = ({ children }) => {
-  const { selectedDoctor } = useContext(AppContext);
-
-  if (!selectedDoctor) {
-    return <Navigate to="/doctor/login" replace />;
-  }
-
-  return children;
-};
-
-const AdminCreateRoute = ({ children }) => {
+const DepartmentRoute = ({ department, children }) => {
   const { selectedAdmin } = useContext(AppContext);
-
-  if (selectedAdmin?.department !== "Administration") {
-    return <Navigate to="/admin" replace />;
-  }
-
-  return children;
-};
-
-const PatientRoute = ({ children }) => {
-  const { selectedPatient } = useContext(AppContext);
-
-  if (!selectedPatient) {
-    return <Navigate to="/patient/login" replace />;
-  }
-
-  return children;
+  return selectedAdmin?.department === department ? children : <Navigate to="/admin" replace />;
 };
 
 const doctorItems = [
@@ -106,6 +87,7 @@ const patientItems = [
 
 const App = () => {
   const { selectedAdmin } = useContext(AppContext);
+  const [resets, setResets] = useState(0);
   const canCreateAccounts = selectedAdmin?.department === "Administration";
 
   const adminItems = [
@@ -134,28 +116,31 @@ const App = () => {
   }
 
   return (
-    <Routes>
+    <>
+    <DemoBar onReset={() => setResets((count) => count + 1)} />
+    {/* A new key reopens the current screen, so it loads the rebuilt data. */}
+    <Routes key={resets}>
       <Route path="/" element={<Home />} />
 
-      <Route path="/admin/login" element={<AdminLogin />} />
-      <Route path="/doctor/login" element={<DoctorLogin />} />
-      <Route path="/patient/login" element={<PatientLogin />} />
+      <Route path="/admin/login" element={<Login key="admin" role="admin" />} />
+      <Route path="/doctor/login" element={<Login key="doctor" role="doctor" />} />
+      <Route path="/patient/login" element={<Login key="patient" role="patient" />} />
       <Route path="/patient/signup" element={<PatientSignup />} />
 
       <Route
         path="/admin"
-        element={<RoleLayout title="Admin / Reception" items={adminItems} role="admin" />}
+        element={<RoleLayout items={adminItems} role="admin" />}
       >
         <Route index element={<AdminDashboard />} />
         <Route
           path="create-account"
           element={
-            <AdminCreateRoute>
+            <DepartmentRoute department="Administration">
               <CreateAccount />
-            </AdminCreateRoute>
+            </DepartmentRoute>
           }
         />
-        <Route path="medicine-inventory" element={<MedicineInventory />} />
+        <Route path="medicine-inventory" element={<DepartmentRoute department="Pharmacy"><MedicineInventory /></DepartmentRoute>} />
         <Route path="queue" element={<QueueManager />} />
         <Route path="surge" element={<SurgePrediction />} />
         <Route path="live-map" element={<LiveMap />} />
@@ -165,24 +150,25 @@ const App = () => {
 
       <Route
         path="/doctor"
-        element={<RoleLayout title="Doctor" items={doctorItems} role="doctor" />}
+        element={<RoleLayout items={doctorItems} role="doctor" />}
       >
-        <Route index element={<DoctorRoute><DoctorDashboard /></DoctorRoute>} />
-        <Route path="patients" element={<DoctorRoute><PatientList /></DoctorRoute>} />
-        <Route path="ai-scribe" element={<DoctorRoute><AIScribe /></DoctorRoute>} />
+        <Route index element={<DoctorDashboard />} />
+        <Route path="patients" element={<PatientList />} />
+        <Route path="ai-scribe" element={<AIScribe />} />
       </Route>
 
       <Route
         path="/patient"
-        element={<RoleLayout title="Patient" items={patientItems} role="patient" />}
+        element={<RoleLayout items={patientItems} role="patient" />}
       >
-        <Route index element={<PatientRoute><PatientDashboard /></PatientRoute>} />
-        <Route path="book" element={<PatientRoute><BookAppointment /></PatientRoute>} />
-        <Route path="health-report" element={<PatientRoute><HealthReport /></PatientRoute>} />
+        <Route index element={<PatientDashboard />} />
+        <Route path="book" element={<BookAppointment />} />
+        <Route path="health-report" element={<HealthReport />} />
       </Route>
 
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    </>
   );
 };
 

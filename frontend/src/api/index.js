@@ -1,37 +1,69 @@
 import axios from "axios";
 
-const api = axios.create({
-  baseURL: "http://localhost:8000",
-});
+export const API_URL = (import.meta.env.VITE_API_URL || "http://localhost:8000").replace(/\/$/, "");
+const SESSION_KEY = "mediflow.session";
+
+// sessionStorage: signing in lasts for this tab only and ends when it closes.
+export const readSession = () => {
+  try {
+    return JSON.parse(window.sessionStorage.getItem(SESSION_KEY)) || null;
+  } catch {
+    return null;
+  }
+};
+
+export const writeSession = (session) => {
+  if (session) {
+    window.sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
+  } else {
+    window.sessionStorage.removeItem(SESSION_KEY);
+  }
+};
+
+const api = axios.create({ baseURL: API_URL, timeout: 60000 });
 
 api.interceptors.request.use((config) => {
-  if (typeof window === "undefined") {
-    return config;
+  const token = readSession()?.token;
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`;
   }
-
-  try {
-    const role = JSON.parse(window.localStorage.getItem("mediflow.activeRole") || "null");
-    const admin = JSON.parse(window.localStorage.getItem("mediflow.selectedAdmin") || "null");
-    const doctor = JSON.parse(window.localStorage.getItem("mediflow.selectedDoctor") || "null");
-    const patient = JSON.parse(window.localStorage.getItem("mediflow.selectedPatient") || "null");
-    const userId = role === "admin" ? admin?.id : role === "doctor" ? doctor?.id : role === "patient" ? patient?.id : null;
-
-    if (role && userId) {
-      config.headers["X-User-Role"] = role;
-      config.headers["X-User-Id"] = String(userId);
-    }
-  } catch {
-    // If localStorage is unavailable, skip headers.
-  }
-
   return config;
 });
 
+api.interceptors.response.use(undefined, (error) => {
+  // An expired session, as opposed to a wrong password on the login form.
+  if (error.response?.status === 401 && readSession()) {
+    window.dispatchEvent(new Event("mediflow:signed-out"));
+  }
+  return Promise.reject(error);
+});
+
+/** Turn any request failure into one sentence a person can act on. */
+export const errorMessage = (error, fallback = "Something went wrong. Please try again.") => {
+  if (!error?.response) {
+    return "Cannot reach the server. Check your connection and try again.";
+  }
+  const { detail } = error.response.data ?? {};
+  if (typeof detail === "string") {
+    return detail;
+  }
+  if (Array.isArray(detail) && detail.length > 0) {
+    const field = String(detail[0].loc?.at(-1) ?? "").replaceAll("_", " ");
+    return `Please check ${field || "the form"}: ${detail[0].msg.replace(/^Value error, /, "")}`;
+  }
+  return fallback;
+};
+
+export const login = (username, password) => api.post("/api/auth/login", { username, password });
+export const getDemo = () => api.get("/api/demo");
+export const demoLogin = (username) => api.post("/api/demo/login", { username });
+export const resetDemo = () => api.post("/api/demo/reset");
+export const signupPatient = (payload) => api.post("/api/auth/signup", payload);
+
 export const getAdminStats = () => api.get("/api/admin/stats");
 export const getAdminQueue = () => api.get("/api/admin/queue");
-export const getAdminSurgeForecast = () => api.get("/api/admin/surge-forecast");
-export const getSurgeForecastCustom = (days) =>
-  api.post("/api/admin/surge-forecast/custom", { days });
+export const markQueueEntryDone = (entryId) => api.post(`/api/admin/queue/${entryId}/done`);
+export const getSurgeForecast = (days) => api.post("/api/admin/surge-forecast/custom", { days });
 export const getAdminLiveMap = () => api.get("/api/admin/live-map");
 export const getAdminDepartments = () => api.get("/api/admin/departments");
 export const createAdminPatient = (payload) => api.post("/api/admin/patients", payload);
@@ -42,63 +74,39 @@ export const getAdminEmergencyProtocols = () => api.get("/api/admin/emergency/pr
 export const getAdminEmergencyContacts = () => api.get("/api/admin/emergency/contacts");
 export const getAdminEmergencyIncidents = () => api.get("/api/admin/emergency/incidents");
 export const getAdminEmergencyPredictions = () => api.get("/api/admin/emergency/predictions");
-export const acknowledgeEmergencyPrediction = (patientId) => api.post(`/api/admin/emergency/predictions/${patientId}/acknowledge`);
-
-export const getEmergencyAlerts = () => api.get("/api/admin/emergency/alerts");
-export const getEmergencyResources = () => api.get("/api/admin/emergency/resources");
-export const escalateAlert = (alertId, level) =>
-  api.post("/api/admin/emergency/escalate", { alertId, level });
-export const getProtocol = (type) =>
-  api.get("/api/admin/emergency/protocol", { params: { type } });
-
-export const getAvailableAdmins = () => api.get("/api/auth/admins");
-export const loginAsAdmin = (adminId) => api.get(`/api/auth/admins/${adminId}`);
-
-export const getAvailableDoctors = () => api.get("/api/auth/doctors");
-export const loginAsDoctor = (doctorId) => api.get(`/api/auth/doctors/${doctorId}`);
-
-export const getAvailablePatients = (search = "") =>
-  api.get("/api/auth/patients", { params: search ? { search } : undefined });
-export const loginAsPatient = (patientId) => api.get(`/api/auth/patients/${patientId}`);
-export const signupPatient = (payload) => api.post("/api/auth/patients/signup", payload);
-
+export const acknowledgeEmergencyPrediction = (patientId) =>
+  api.post(`/api/admin/emergency/predictions/${patientId}/acknowledge`);
 export const getAllChat = () => api.get("/api/admin/chat/all");
-export const getDepartmentChat = (department) => api.get(`/api/admin/chat/${department}`);
-export const sendChatMessage = (department, senderUsername, messageText) =>
-  api.post("/api/admin/chat", { department, sender_username: senderUsername, message_text: messageText });
+export const sendChatMessage = (messageText) => api.post("/api/admin/chat", { message_text: messageText });
 
-export const getDoctorDashboard = (doctorId) =>
-  api.get("/api/doctor/dashboard", { params: doctorId ? { doctor_id: doctorId } : undefined });
-export const getDoctorPatients = (doctorId) =>
-  api.get("/api/doctor/patients", { params: doctorId ? { doctor_id: doctorId } : undefined });
-export const postDoctorScribe = (payload) => api.post("/api/doctor/scribe", payload);
-export const getDoctorAppointmentsByStatus = (doctorId) =>
-  api.get("/api/doctor/appointments-by-status", { params: doctorId ? { doctor_id: doctorId } : undefined });
-export const getDoctorAppointmentsRange = (doctorId, startDate, endDate) =>
-  api.get("/api/doctor/appointments-range", {
-    params: doctorId
-      ? {
-          doctor_id: doctorId,
-          start_date: startDate,
-          end_date: endDate,
-        }
-      : undefined,
-  });
+export const getDoctorDashboard = () => api.get("/api/doctor/dashboard");
+export const getDoctorPatients = () => api.get("/api/doctor/patients");
+export const getDoctorAppointmentsByStatus = () => api.get("/api/doctor/appointments-by-status");
+export const getDoctorAppointmentsRange = (startDate, endDate) =>
+  api.get("/api/doctor/appointments-range", { params: { start_date: startDate, end_date: endDate } });
 export const updateDoctorAppointmentStatus = (appointmentId, status) =>
   api.put(`/api/doctor/appointment/${appointmentId}/status`, { status });
+export const postDoctorScribe = (patientId, transcript) =>
+  api.post("/api/doctor/scribe", { patient_id: patientId, transcript });
+export const postDoctorScribeAudio = (patientId, file) => {
+  const form = new FormData();
+  form.append("audio", file);
+  form.append("patient_id", patientId);
+  return api.post("/api/doctor/scribe/audio", form, { timeout: 120000 });
+};
+export const saveConsultation = (payload) => api.post("/api/doctor/consultations", payload);
+export const scribeSocketUrl = () => `${API_URL.replace(/^http/, "ws")}/api/ws/scribe`;
 
-export const getPatientDashboard = (patientId) =>
-  api.get("/api/patient/dashboard", { params: patientId ? { patient_id: patientId } : undefined });
-export const getPatientHealthReport = (patientId) =>
-  api.get("/api/patient/health-report", { params: patientId ? { patient_id: patientId } : undefined });
+export const getPatientDashboard = () => api.get("/api/patient/dashboard");
+export const getPatientHealthReport = () => api.get("/api/patient/health-report");
 export const getPatientAvailableDoctors = () => api.get("/api/patient/doctors");
 export const getPatientAvailableSlots = (doctorId, appointmentDate) =>
   api.get("/api/patient/available-slots", {
     params: { doctor_id: doctorId, appointment_date: appointmentDate },
   });
 export const postPatientBookAppointment = (payload) => api.post("/api/patient/book-appointment", payload);
-export const cancelPatientAppointment = (appointmentId, patientId) =>
-  api.post(`/api/patient/appointments/${appointmentId}/cancel`, { patient_id: patientId });
+export const cancelPatientAppointment = (appointmentId) =>
+  api.post(`/api/patient/appointments/${appointmentId}/cancel`);
 export const reschedulePatientAppointment = (appointmentId, payload) =>
   api.post(`/api/patient/appointments/${appointmentId}/reschedule`, payload);
 

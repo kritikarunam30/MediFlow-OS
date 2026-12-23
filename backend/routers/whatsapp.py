@@ -3,19 +3,25 @@ WhatsApp router for MediFlow OS
 Handles incoming WhatsApp messages and webhook endpoints
 """
 
-from fastapi import APIRouter, Request, HTTPException, Depends
-from fastapi.responses import Response
-from sqlalchemy.orm import Session
-from datetime import datetime, timedelta
-from typing import Optional
-import re
 import logging
+import re
+from datetime import date
+from typing import Optional
 
-from database.connection import get_db
-from services.whatsapp_service import whatsapp_service
-from crud.patient import patient as patient_crud
-from crud.doctor import doctor as doctor_crud
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import Response
+from pydantic import ValidationError
+from sqlalchemy.orm import Session
+from twilio.request_validator import RequestValidator
+
+from config import config
 from crud.appointment import appointment as appointment_crud
+from crud.doctor import doctor as doctor_crud
+from crud.patient import patient as patient_crud
+from database.connection import get_db
+from schemas import BookAppointment
+from services.patient_service import PatientService
+from services.whatsapp_service import whatsapp_service
 
 logger = logging.getLogger(__name__)
 
@@ -93,14 +99,20 @@ async def whatsapp_webhook(request: Request, db: Session = Depends(get_db)):
     - To: Your WhatsApp business number
     - Body: Message content
     """
+    form_data = await request.form()
+    # Without this check anyone could pretend to be a patient by sending their number.
+    url = config.whatsapp_webhook_url or str(request.url)
+    signature = request.headers.get("X-Twilio-Signature", "")
+    if not config.twilio_auth_token or not RequestValidator(config.twilio_auth_token).validate(
+        url, dict(form_data), signature
+    ):
+        raise HTTPException(403, "Invalid signature")
+
     try:
-        # Get form data from Twilio
-        form_data = await request.form()
-        
         from_number = form_data.get("From", "")
         message_body = form_data.get("Body", "").strip()
         
-        logger.info(f"Received WhatsApp message from {from_number}: {message_body}")
+        logger.info("Received a WhatsApp message")
         
         # Parse phone number
         patient_phone = parse_phone_number(from_number)
@@ -157,7 +169,7 @@ Thank you! 🙏"""
         elif message_upper == "DOCTORS":
             doctors = doctor_crud.get_available(db)
             if doctors:
-                doctors_message = f"""👨‍⚕️ *Available Doctors*
+                doctors_message = """👨‍⚕️ *Available Doctors*
 
 """
                 for doc in doctors:
@@ -178,7 +190,7 @@ Example: BOOK Dr. Smith 2026-05-20 10:00"""
         elif message_upper == "APPOINTMENTS":
             appointments = appointment_crud.get_by_patient(db, patient.id)
             if appointments:
-                appt_message = f"""📅 *Your Appointments*
+                appt_message = """📅 *Your Appointments*
 
 """
                 for appt in appointments[:5]:  # Show last 5 appointments
@@ -213,40 +225,27 @@ Example: BOOK Dr. Smith 2026-05-20 10:00"""
                     )
                 else:
                     try:
-                        # Parse datetime
-                        appointment_datetime = datetime.strptime(
-                            f"{booking_data['date']} {booking_data['time']}",
-                            "%Y-%m-%d %H:%M"
+                        request_data = BookAppointment(
+                            doctor_id=doctor.id,
+                            appointment_date=date.fromisoformat(booking_data["date"]),
+                            appointment_time=booking_data["time"].zfill(5),
+                            complaint="Booked via WhatsApp",
                         )
-                        
-                        # Check if date is in the future
-                        if appointment_datetime < datetime.now():
-                            whatsapp_service.send_message(
-                                from_number,
-                                "❌ Cannot book appointments in the past. Please choose a future date and time."
-                            )
-                        else:
-                            # Create appointment
-                            new_appointment = appointment_crud.create_appointment(
-                                db=db,
-                                patient_id=patient.id,
-                                doctor_id=doctor.id,
-                                scheduled_time=appointment_datetime,
-                                complaint="Booked via WhatsApp"
-                            )
-                            
-                            # Send confirmation
-                            whatsapp_service.send_appointment_confirmation(
-                                patient_phone=from_number,
-                                patient_name=patient.name,
-                                doctor_name=doctor.name,
-                                appointment_time=appointment_datetime.strftime("%Y-%m-%d %H:%M"),
-                                appointment_id=new_appointment.id
-                            )
-                            
-                            logger.info(f"Appointment {new_appointment.id} created via WhatsApp for patient {patient.id}")
-                    
-                    except ValueError:
+                        # Same rules as the website, including the double-booking guard
+                        booked = PatientService.book_appointment(
+                            db, patient, doctor.id, request_data.appointment_date,
+                            request_data.appointment_time, request_data.complaint,
+                        )["appointment"]
+                        whatsapp_service.send_appointment_confirmation(
+                            patient_phone=from_number,
+                            patient_name=patient.name,
+                            doctor_name=doctor.name,
+                            appointment_time=f"{booked['date']} {booked['time']}",
+                            appointment_id=booked["id"],
+                        )
+                    except HTTPException as error:
+                        whatsapp_service.send_message(from_number, f"❌ {error.detail}")
+                    except (ValueError, ValidationError):
                         whatsapp_service.send_message(
                             from_number,
                             "❌ Invalid date/time format. Use: YYYY-MM-DD HH:MM\nExample: 2026-05-20 10:00"
@@ -262,19 +261,12 @@ Example: BOOK Dr. Smith 2026-05-20 10:00"""
                     "❌ Invalid format. Use: CANCEL <Appointment ID>\nExample: CANCEL 123"
                 )
             else:
-                # Get appointment
-                appt = appointment_crud.get(db, appointment_id)
-                
-                if not appt:
-                    whatsapp_service.send_message(from_number, f"❌ Appointment #{appointment_id} not found.")
-                elif appt.patient_id != patient.id:
-                    whatsapp_service.send_message(from_number, "❌ You can only cancel your own appointments.")
-                elif appt.status == "Cancelled":
-                    whatsapp_service.send_message(from_number, f"ℹ️ Appointment #{appointment_id} is already cancelled.")
+                try:
+                    PatientService.cancel_appointment(db, patient, appointment_id)
+                except HTTPException as error:
+                    whatsapp_service.send_message(from_number, f"❌ {error.detail}")
                 else:
-                    # Cancel appointment
-                    appointment_crud.cancel_appointment(db, appointment_id)
-                    
+                    appt = appointment_crud.get(db, appointment_id)
                     cancel_message = f"""✅ *Appointment Cancelled*
 
 Appointment #{appointment_id} has been cancelled successfully.
@@ -285,7 +277,6 @@ Time: {appt.scheduled_time.strftime('%Y-%m-%d %H:%M') if appt.scheduled_time els
 You can book a new appointment anytime! 🙏"""
                     
                     whatsapp_service.send_message(from_number, cancel_message)
-                    logger.info(f"Appointment {appointment_id} cancelled via WhatsApp by patient {patient.id}")
         
         # Unknown command
         else:
@@ -309,26 +300,3 @@ async def whatsapp_webhook_verify(request: Request):
     This is called by Twilio to verify the webhook URL
     """
     return Response(content="Webhook verified", status_code=200)
-
-
-@router.post("/send-test")
-async def send_test_message(phone: str, message: str):
-    """
-    Test endpoint to send a WhatsApp message
-    
-    Args:
-        phone: Phone number with country code (e.g., +919876543210)
-        message: Message to send
-    """
-    if not whatsapp_service.is_available():
-        raise HTTPException(status_code=503, detail="WhatsApp service is not configured")
-    
-    result = whatsapp_service.send_message(phone, message)
-    
-    if result:
-        return {"status": "success", "message": "Message sent", "details": result}
-    else:
-        raise HTTPException(status_code=500, detail="Failed to send message")
-
-
-# Made with Bob

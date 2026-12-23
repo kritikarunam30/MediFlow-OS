@@ -24,11 +24,8 @@ class DepartmentChatMessage(Base):
             "department": self.department,
             "sender_username": self.sender_username,
             "message_text": self.message_text,
-            "timestamp": self.timestamp.isoformat(),
+            "timestamp": self.timestamp.isoformat() + "Z",
         }
 
     def __repr__(self):
         return f"<DepartmentChatMessage(id={self.id}, department='{self.department}', sender='{self.sender_username}')>"
-
-
-# Made with Bob

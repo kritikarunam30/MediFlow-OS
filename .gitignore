@@ -23,9 +23,18 @@ frontend/.vite/
 # Env
 .env
 .env.*
+!.env.example
+
+# Private task list: mentions keys and old data that still need cleaning up
+/TODO.md
 
 # OS/editor
 .DS_Store
 Thumbs.db
 .vscode/
 .idea/
+
+# Local databases (patient data must never be committed)
+*.db
+*.sqlite3
+.ruff_cache/

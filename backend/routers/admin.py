@@ -1,61 +1,24 @@
-from datetime import date, datetime
-from fastapi import APIRouter, Depends, Header, HTTPException
+"""Admin endpoints. Every one needs an admin; some need a particular department."""
+
+from datetime import datetime
+
+from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
-from pydantic import BaseModel
 
 from database.connection import get_db
 from database.models import AdminUser
+from schemas import ChatMessage, NewDoctor, NewPatient, SurgeForecastRequest
+from security import not_in_demo, require_admin
+from services import account_service
 from services.admin_service import AdminService
 from services.predictive_emergency_service import PredictiveEmergencyService
 
-router = APIRouter()
+# The router-level check means a new endpoint added here is protected by default.
+router = APIRouter(dependencies=[Depends(require_admin())])
 
-
-def _require_admin_access(
-    db: Session,
-    x_user_role: str,
-    x_user_id: str,
-    require_pharmacy: bool = False,
-) -> AdminUser:
-    if not x_user_role or not x_user_id:
-        raise HTTPException(status_code=401, detail="Missing authentication headers")
-    if x_user_role.lower() != "admin":
-        raise HTTPException(status_code=403, detail="Admin access required")
-    try:
-        admin_id = int(x_user_id)
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid user id header")
-
-    admin = db.query(AdminUser).filter(AdminUser.id == admin_id).first()
-    if not admin:
-        raise HTTPException(status_code=404, detail="Admin account not found")
-
-    if require_pharmacy and admin.department != "Pharmacy":
-        raise HTTPException(status_code=403, detail="Pharmacy access required")
-
-    return admin
-
-
-class SurgeForecastCustomRequest(BaseModel):
-    days: int = 7
-
-
-class CreatePatientRequest(BaseModel):
-    name: str
-    date_of_birth: date
-    age: int
-    blood_group: str | None = None
-    allergies: str | None = None
-    phone: str | None = None
-    email: str | None = None
-    address: str | None = None
-
-
-class CreateDoctorRequest(BaseModel):
-    name: str
-    department_id: int
-    specialization: str | None = None
-    is_available: bool = True
+# Accounts made by a demo visitor would escape the limits on demo sessions.
+create_accounts = [Depends(require_admin("Administration")), Depends(not_in_demo)]
+pharmacy_only = [Depends(require_admin("Pharmacy"))]
 
 
 @router.get("/stats")
@@ -68,15 +31,19 @@ def get_queue(db: Session = Depends(get_db)):
     return AdminService.get_queue(db)
 
 
+@router.post("/queue/{entry_id}/done")
+def mark_queue_entry_done(entry_id: int, db: Session = Depends(get_db)):
+    return AdminService.mark_queue_entry_done(db, entry_id)
+
+
 @router.get("/surge-forecast")
 def get_surge_forecast():
     return AdminService.get_surge_forecast()
 
 
 @router.post("/surge-forecast/custom")
-def get_surge_forecast_custom(payload: SurgeForecastCustomRequest):
-    days = payload.days if payload.days >= 1 else 7
-    return AdminService.get_surge_forecast(days)
+def get_surge_forecast_custom(payload: SurgeForecastRequest):
+    return AdminService.get_surge_forecast(payload.days)
 
 
 @router.get("/live-map")
@@ -85,51 +52,25 @@ def get_live_map(db: Session = Depends(get_db)):
 
 
 @router.get("/departments")
-def get_departments(
-    db: Session = Depends(get_db),
-    x_user_role: str = Header(None),
-    x_user_id: str = Header(None),
-):
-    _require_admin_access(db, x_user_role, x_user_id)
+def get_departments(db: Session = Depends(get_db)):
     return AdminService.get_departments(db)
 
 
-@router.post("/patients")
-def create_patient(
-    payload: CreatePatientRequest,
-    db: Session = Depends(get_db),
-    x_user_role: str = Header(None),
-    x_user_id: str = Header(None),
-):
-    _require_admin_access(db, x_user_role, x_user_id)
-    return AdminService.create_patient(db, payload.model_dump())
+@router.post("/patients", status_code=201, dependencies=create_accounts)
+def create_patient(payload: NewPatient, db: Session = Depends(get_db)):
+    account = account_service.create_patient(db, payload)
+    return {"message": f"Patient account created for {account.patient.name}", "username": account.username}
 
 
-@router.post("/doctors")
-def create_doctor(
-    payload: CreateDoctorRequest,
-    db: Session = Depends(get_db),
-    x_user_role: str = Header(None),
-    x_user_id: str = Header(None),
-):
-    _require_admin_access(db, x_user_role, x_user_id)
-    return AdminService.create_doctor(db, payload.model_dump())
+@router.post("/doctors", status_code=201, dependencies=create_accounts)
+def create_doctor(payload: NewDoctor, db: Session = Depends(get_db)):
+    account = account_service.create_doctor(db, payload)
+    return {"message": f"Doctor account created for {account.doctor.name}", "username": account.username}
 
 
-@router.get("/medicine-inventory")
-def get_medicine_inventory(
-    db: Session = Depends(get_db),
-    x_user_role: str = Header(None),
-    x_user_id: str = Header(None),
-):
-    _require_admin_access(db, x_user_role, x_user_id, require_pharmacy=True)
+@router.get("/medicine-inventory", dependencies=pharmacy_only)
+def get_medicine_inventory():
     return AdminService.get_medicine_inventory()
-
-
-class SendChatMessageRequest(BaseModel):
-    department: str
-    sender_username: str
-    message_text: str
 
 
 @router.get("/chat/all")
@@ -138,25 +79,15 @@ def get_all_chat(db: Session = Depends(get_db)):
     return AdminService.get_all_chat_messages(db)
 
 
-@router.get("/chat/{department}")
-def get_department_chat(department: str, db: Session = Depends(get_db)):
-    """Get chat messages for a specific department"""
-    return AdminService.get_chat_messages(db, department)
+@router.post("/chat", status_code=201)
+def send_chat_message(
+    payload: ChatMessage, admin: AdminUser = Depends(require_admin()), db: Session = Depends(get_db)
+):
+    """The sender is the signed-in admin, so nobody can post as someone else."""
+    return AdminService.send_chat_message(db, admin.department, admin.username, payload.message_text)
 
 
-@router.post("/chat")
-def send_chat_message(request: SendChatMessageRequest, db: Session = Depends(get_db)):
-    """Send a new chat message to a department"""
-    return AdminService.send_chat_message(
-        db, 
-        request.department, 
-        request.sender_username, 
-        request.message_text
-    )
-
-
-
-# --- Emergency endpoints ---
+# --- Emergency endpoints: simulated data for demonstration, not connected to real systems ---
 
 @router.get("/emergency/alerts")
 def get_emergency_alerts():
@@ -250,29 +181,29 @@ def get_emergency_contacts():
             {
                 "name": "Dr. Priya Sharma",
                 "role": "Chief Medical Officer",
-                "phone": "+91-98765-00001",
-                "email": "cmo@mediflow.in",
+                "phone": "Ext. 101 (sample)",
+                "email": "cmo@example.com",
                 "availability": "24/7",
             },
             {
                 "name": "Rajan Mehta",
                 "role": "Hospital Administrator",
-                "phone": "+91-98765-00002",
-                "email": "admin@mediflow.in",
+                "phone": "Ext. 102 (sample)",
+                "email": "admin@example.com",
                 "availability": "24/7",
             },
             {
                 "name": "Fire & Safety Dept.",
                 "role": "Safety Officer",
                 "phone": "101",
-                "email": "safety@mediflow.in",
+                "email": "safety@example.com",
                 "availability": "24/7",
             },
             {
                 "name": "State Ambulance Control",
                 "role": "EMS Coordinator",
                 "phone": "108",
-                "email": "ems@state.gov.in",
+                "email": "ems@example.com",
                 "availability": "24/7",
             },
         ]
@@ -314,22 +245,12 @@ def get_emergency_incidents():
         ]
     }
 
+
 @router.get("/emergency/predictions")
-def get_emergency_predictions(
-    db: Session = Depends(get_db),
-    x_user_role: str = Header(None),
-    x_user_id: str = Header(None),
-):
-    _require_admin_access(db, x_user_role, x_user_id)
-    predictions = PredictiveEmergencyService.generate_mock_vitals()
-    return {"predictions": predictions}
+def get_emergency_predictions():
+    return {"simulated": True, "predictions": PredictiveEmergencyService.generate_mock_vitals()}
+
 
 @router.post("/emergency/predictions/{patient_id}/acknowledge")
-def acknowledge_emergency_prediction(
-    patient_id: int,
-    db: Session = Depends(get_db),
-    x_user_role: str = Header(None),
-    x_user_id: str = Header(None),
-):
-    _require_admin_access(db, x_user_role, x_user_id)
+def acknowledge_emergency_prediction(patient_id: int):
     return PredictiveEmergencyService.acknowledge_alert(patient_id)

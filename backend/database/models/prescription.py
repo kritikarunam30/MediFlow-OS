@@ -80,5 +80,3 @@ class PrescriptionItem(Base):
             "duration": self.duration,
             "instructions": self.instructions,
         }
-
-# Made with Bob

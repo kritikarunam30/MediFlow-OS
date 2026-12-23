@@ -1,85 +1,39 @@
-from sqlalchemy.orm import Session
+"""Patient-facing data and appointment booking."""
+
+from datetime import date, datetime
+from typing import Dict, List, Optional
+
+from fastapi import HTTPException
 from sqlalchemy import desc
-from datetime import datetime, date
-from typing import Optional, List, Dict
-from crud import patient as patient_crud, appointment as appt_crud, doctor as doctor_crud
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+import clock
+from crud import appointment as appt_crud, doctor as doctor_crud
 from database.models import (
-    Patient, Medication, MedicalRecord, LabResult, Vaccination,
-    Appointment, Prescription, Consultation, Doctor
+    Appointment, Consultation, Doctor, LabResult, MedicalRecord, Medication,
+    Patient, Prescription, Vaccination,
 )
+
+SLOT_TAKEN = "Selected time slot is not available"
 
 
 class PatientService:
     @staticmethod
-    def _serialize_patient(patient: Patient):
-        return {
-            "id": patient.id,
-            "name": patient.name,
-            "date_of_birth": patient.date_of_birth.isoformat() if patient.date_of_birth else None,
-            "age": patient.age,
-            "blood_group": patient.blood_group,
-            "allergies": patient.allergies,
-            "phone": patient.phone,
-            "email": patient.email,
-            "address": patient.address,
-        }
-
-    @staticmethod
-    def signup_patient(db: Session, payload: Dict) -> Dict:
-        """Create a new patient profile for public signup"""
-        if payload.get("email") and patient_crud.get_by_email(db, payload["email"]):
-            return {"error": "A patient with this email already exists"}
-
-        if payload.get("phone") and patient_crud.get_by_phone(db, payload["phone"]):
-            return {"error": "A patient with this phone already exists"}
-
-        patient = patient_crud.create(
-            db,
-            name=payload["name"],
-            date_of_birth=payload.get("date_of_birth"),
-            age=payload.get("age"),
-            blood_group=payload.get("blood_group"),
-            allergies=payload.get("allergies"),
-            phone=payload.get("phone"),
-            email=payload.get("email"),
-            address=payload.get("address"),
-        )
-
-        return {
-            "success": True,
-            "message": f"Welcome, {patient.name}! Your profile has been created.",
-            "patient": PatientService._serialize_patient(patient),
-        }
-
-    @staticmethod
-    def get_patient_dashboard(db: Session, patient_id: int = None):
+    def get_patient_dashboard(db: Session, patient: Patient):
         """Get comprehensive patient dashboard data"""
-        # If no patient_id provided, get first patient (for demo)
-        if not patient_id:
-            patient = db.query(Patient).first()
-        else:
-            patient = patient_crud.get(db, patient_id)
-        
-        if not patient:
-            return {"error": "Patient not found"}
-        
         # Get all appointments
         all_appointments = db.query(Appointment).filter(
             Appointment.patient_id == patient.id
         ).order_by(desc(Appointment.scheduled_time)).all()
         
-        # Get upcoming and past appointments by date
-        today = date.today()
+        # Cancelled and completed visits belong in the history, whatever their date
         upcoming_appointments = sorted(
-            [a for a in all_appointments if a.scheduled_time.date() >= today],
+            [a for a in all_appointments if a.get_computed_status() == "Active"],
             key=lambda appt: appt.scheduled_time,
         )
+        past_appointments = [a for a in all_appointments if a.get_computed_status() != "Active"]
 
-        past_appointments = [
-            a for a in all_appointments
-            if a.scheduled_time.date() < today
-        ]
-        
         # Get current medications
         medications = db.query(Medication).filter(
             Medication.patient_id == patient.id,
@@ -144,7 +98,7 @@ class PatientService:
                     "status": appt.get_computed_status(),
                     # Notes excluded for patient privacy - only doctors can see notes
                 }
-                for appt in upcoming_appointments[:3]
+                for appt in upcoming_appointments
             ],
             "past_appointments": [
                 {
@@ -197,17 +151,8 @@ class PatientService:
         }
 
     @staticmethod
-    def get_health_report(db: Session, patient_id: int = None):
+    def get_health_report(db: Session, patient: Patient):
         """Get patient health report"""
-        # If no patient_id provided, get first patient (for demo)
-        if not patient_id:
-            patient = db.query(Patient).first()
-        else:
-            patient = patient_crud.get(db, patient_id)
-        
-        if not patient:
-            return {"error": "Patient not found"}
-        
         # Get medical data
         medications = db.query(Medication).filter(
             Medication.patient_id == patient.id,
@@ -245,7 +190,7 @@ class PatientService:
             "recent_lab_results": [
                 {
                     "test": r.test_name,
-                    "value": r.value,
+                    "value": f"{r.value or ''} {r.unit or ''}".strip(),
                     "date": r.test_date.isoformat() if r.test_date else None
                 } for r in lab_results
             ],
@@ -270,250 +215,146 @@ class PatientService:
         ]
     
     @staticmethod
-    def get_available_slots(db: Session, doctor_id: int, appointment_date: str) -> Dict:
-        """
-        Get available time slots for a doctor on a specific date
-        
-        Args:
-            db: Database session
-            doctor_id: ID of the doctor
-            appointment_date: Date in YYYY-MM-DD format
-            
-        Returns:
-            Dict with doctor info and available slots
-        """
+    def _bookable_doctor(db: Session, doctor_id: int) -> Doctor:
         doctor = doctor_crud.get(db, doctor_id)
         if not doctor:
-            return {"error": "Doctor not found"}
-        
-        try:
-            target_date = datetime.strptime(appointment_date, "%Y-%m-%d").date()
-        except ValueError:
-            return {"error": "Invalid date format. Use YYYY-MM-DD"}
-        
-        # Don't allow booking for past dates
-        if target_date < date.today():
-            return {"error": "Cannot book appointments for past dates"}
-        
-        available_slots = appt_crud.get_available_slots(db, doctor_id, target_date)
-        
+            raise HTTPException(404, "Doctor not found")
+        if not doctor.is_available:
+            raise HTTPException(409, "This doctor is not taking appointments")
+        return doctor
+
+    @staticmethod
+    def _slot_time(appointment_date: date, appointment_time: str) -> datetime:
+        scheduled = datetime.combine(appointment_date, datetime.strptime(appointment_time, "%H:%M").time())
+        if scheduled <= clock.now():
+            raise HTTPException(400, "Choose a time in the future")
+        return scheduled
+
+    @staticmethod
+    def get_available_slots(db: Session, doctor_id: int, target_date: date) -> Dict:
+        """Free 30-minute slots for a doctor on one day"""
+        doctor = PatientService._bookable_doctor(db, doctor_id)
+        if target_date < clock.today():
+            raise HTTPException(400, "Cannot book appointments for past dates")
         return {
             "doctor": {
                 "id": doctor.id,
                 "name": doctor.name,
                 "specialization": doctor.specialization,
-                "department": doctor.department.name if doctor.department else "N/A"
+                "department": doctor.department.name if doctor.department else "N/A",
             },
-            "date": appointment_date,
-            "available_slots": available_slots
+            "date": target_date.isoformat(),
+            "available_slots": appt_crud.get_available_slots(db, doctor_id, target_date),
         }
-    
+
+    @staticmethod
+    def _check_patient_free(db: Session, patient: Patient, day: date, exclude_id: Optional[int] = None):
+        """One live appointment per patient per day"""
+        clash = db.query(Appointment).filter(
+            Appointment.patient_id == patient.id,
+            Appointment.scheduled_time >= datetime.combine(day, datetime.min.time()),
+            Appointment.scheduled_time <= datetime.combine(day, datetime.max.time()),
+            Appointment.status != "Cancelled",
+        )
+        if exclude_id is not None:
+            clash = clash.filter(Appointment.id != exclude_id)
+        if clash.first():
+            raise HTTPException(409, "You already have an appointment on this date")
+
     @staticmethod
     def book_appointment(
         db: Session,
-        patient_id: int,
+        patient: Patient,
         doctor_id: int,
-        appointment_date: str,
+        appointment_date: date,
         appointment_time: str,
-        complaint: Optional[str] = None
+        complaint: Optional[str] = None,
     ) -> Dict:
-        """
-        Book an appointment for a patient
-        
-        Args:
-            db: Database session
-            patient_id: ID of the patient
-            doctor_id: ID of the doctor
-            appointment_date: Date in YYYY-MM-DD format
-            appointment_time: Time in HH:MM format
-            complaint: Optional complaint/reason for visit
-            
-        Returns:
-            Dict with appointment details or error
-        """
-        # Validate patient
-        patient = patient_crud.get(db, patient_id)
-        if not patient:
-            return {"error": "Patient not found"}
-        
-        # Validate doctor
-        doctor = doctor_crud.get(db, doctor_id)
-        if not doctor:
-            return {"error": "Doctor not found"}
-        
-        # Parse and validate date/time
-        try:
-            target_date = datetime.strptime(appointment_date, "%Y-%m-%d").date()
-            target_time = datetime.strptime(appointment_time, "%H:%M").time()
-            scheduled_datetime = datetime.combine(target_date, target_time)
-        except ValueError:
-            return {"error": "Invalid date or time format"}
-        
-        # Don't allow booking for past dates/times
-        if scheduled_datetime < datetime.now():
-            return {"error": "Cannot book appointments in the past"}
-        
-        # Prevent duplicate appointments for the same patient on the same date
-        day_start = datetime.combine(target_date, datetime.min.time())
-        day_end = datetime.combine(target_date, datetime.max.time())
-        existing_patient_appt = db.query(Appointment).filter(
-            Appointment.patient_id == patient_id,
-            Appointment.scheduled_time >= day_start,
-            Appointment.scheduled_time <= day_end,
-            Appointment.status != "Cancelled"
-        ).first()
-        if existing_patient_appt:
-            return {"error": "Patient already has an appointment on this date"}
+        """Book a free slot. The unique index settles any race between two requests."""
+        doctor = PatientService._bookable_doctor(db, doctor_id)
+        scheduled = PatientService._slot_time(appointment_date, appointment_time)
+        PatientService._check_patient_free(db, patient, appointment_date)
+        if appointment_time not in appt_crud.get_available_slots(db, doctor_id, appointment_date):
+            raise HTTPException(409, SLOT_TAKEN)
 
-        # Check if slot is available
-        available_slots = appt_crud.get_available_slots(db, doctor_id, target_date)
-        if appointment_time not in available_slots:
-            return {"error": "Selected time slot is not available"}
-        
-        # Create appointment
-        appointment = appt_crud.create_appointment(
-            db=db,
-            patient_id=patient_id,
-            doctor_id=doctor_id,
-            scheduled_time=scheduled_datetime,
-            complaint=complaint
-        )
-        
+        try:
+            appointment = appt_crud.create_appointment(
+                db=db, patient_id=patient.id, doctor_id=doctor_id, scheduled_time=scheduled, complaint=complaint
+            )
+        except IntegrityError:
+            db.rollback()
+            raise HTTPException(409, SLOT_TAKEN)
+
         return {
-            "success": True,
             "message": "Appointment booked successfully",
             "appointment": {
-                "id": appointment.id,
-                "patient_name": patient.name,
-                "doctor_name": doctor.name,
                 "doctor_specialization": doctor.specialization,
-                "department": doctor.department.name if doctor.department else "N/A",
-                "date": appointment_date,
-                "time": appointment_time,
-                "status": appointment.status,
-                "complaint": appointment.complaint
-            }
-        }
-    
-    @staticmethod
-    def get_patient_appointments(db: Session, patient_id: int) -> Dict:
-        """
-        Get all appointments for a patient with computed status
-        
-        Args:
-            db: Database session
-            patient_id: ID of the patient
-            
-        Returns:
-            Dict with upcoming and past appointments
-        """
-        patient = patient_crud.get(db, patient_id)
-        if not patient:
-            return {"error": "Patient not found"}
-        
-        all_appointments = appt_crud.get_by_patient(db, patient_id)
-        
-        today = date.today()
-        upcoming = []
-        past = []
-        
-        for appt in all_appointments:
-            appt_date = appt.scheduled_time.date()
-            computed_status = appt.get_computed_status()
-            
-            appt_dict = {
-                "id": appt.id,
-                "doctor_name": appt.doctor.name if appt.doctor else "N/A",
-                "doctor_specialization": appt.doctor.specialization if appt.doctor else "N/A",
-                "department": appt.doctor.department.name if appt.doctor and appt.doctor.department else "N/A",
-                "date": appt.scheduled_time.strftime("%Y-%m-%d"),
-                "time": appt.scheduled_time.strftime("%I:%M %p"),
-                "status": computed_status,
-                "complaint": appt.complaint
-                # Notes field excluded - only doctors can see appointment notes
-            }
-            
-            if appt_date >= today:
-                upcoming.append(appt_dict)
-            else:
-                past.append(appt_dict)
-        
-        return {
-            "patient": {
-                "id": patient.id,
-                "name": patient.name
+                **PatientService._appointment_view(appointment),
             },
-            "upcoming_appointments": sorted(upcoming, key=lambda x: x["date"]),
-            "past_appointments": sorted(past, key=lambda x: x["date"], reverse=True)
         }
 
     @staticmethod
-    def cancel_appointment(db: Session, patient_id: int, appointment_id: int) -> Dict:
-        """Cancel one of the patient's future appointments"""
-        appointment = appt_crud.get(db, appointment_id)
+    def _appointment_view(appt: Appointment) -> Dict:
+        """What a patient may see. The doctor's private notes are left out on purpose."""
+        return {
+            "id": appt.id,
+            "doctor_id": appt.doctor_id,
+            "doctor_name": appt.doctor.name if appt.doctor else "N/A",
+            "department": appt.doctor.department.name if appt.doctor and appt.doctor.department else "N/A",
+            "date": appt.scheduled_time.strftime("%Y-%m-%d"),
+            "time": appt.scheduled_time.strftime("%I:%M %p"),
+            "status": appt.get_computed_status(),
+            "complaint": appt.complaint,
+        }
+
+    @staticmethod
+    def get_patient_appointments(db: Session, patient: Patient) -> Dict:
+        appointments = appt_crud.get_by_patient(db, patient.id)  # newest first
+        views = [PatientService._appointment_view(a) for a in appointments]
+        return {
+            "upcoming_appointments": [v for v in reversed(views) if v["status"] == "Active"],
+            "past_appointments": [v for v in views if v["status"] != "Active"],
+        }
+
+    @staticmethod
+    def _own_future_appointment(db: Session, patient: Patient, appointment_id: int) -> Appointment:
+        appointment = db.query(Appointment).filter(
+            Appointment.id == appointment_id, Appointment.patient_id == patient.id
+        ).first()
         if not appointment:
-            return {"error": "Appointment not found"}
+            # Same answer whether it does not exist or is someone else's
+            raise HTTPException(404, "Appointment not found")
+        if appointment.status in ("Cancelled", "Completed") or appointment.scheduled_time <= clock.now():
+            raise HTTPException(409, "Only future appointments can be changed")
+        return appointment
 
-        if appointment.patient_id != patient_id:
-            return {"error": "Access denied"}
-
-        if appointment.status == "Cancelled":
-            return {"error": "Appointment is already cancelled"}
-
-        if appointment.status == "Completed" or appointment.scheduled_time <= datetime.now():
-            return {"error": "Only future appointments can be cancelled"}
-
+    @staticmethod
+    def cancel_appointment(db: Session, patient: Patient, appointment_id: int) -> Dict:
+        PatientService._own_future_appointment(db, patient, appointment_id)
         updated = appt_crud.cancel_appointment(db, appointment_id)
         return {
-            "success": True,
             "message": "Appointment cancelled successfully",
-            "appointment": updated.to_dict(include_computed_status=True) if updated else None,
+            "appointment": PatientService._appointment_view(updated),
         }
 
     @staticmethod
     def reschedule_appointment(
-        db: Session,
-        patient_id: int,
-        appointment_id: int,
-        appointment_date: str,
-        appointment_time: str,
+        db: Session, patient: Patient, appointment_id: int, appointment_date: date, appointment_time: str
     ) -> Dict:
-        """Reschedule one of the patient's future appointments"""
-        appointment = appt_crud.get(db, appointment_id)
-        if not appointment:
-            return {"error": "Appointment not found"}
-
-        if appointment.patient_id != patient_id:
-            return {"error": "Access denied"}
-
-        if appointment.status in ["Cancelled", "Completed"] or appointment.scheduled_time <= datetime.now():
-            return {"error": "Only future appointments can be rescheduled"}
-
-        try:
-            target_date = datetime.strptime(appointment_date, "%Y-%m-%d").date()
-            target_time = datetime.strptime(appointment_time, "%H:%M").time()
-            scheduled_datetime = datetime.combine(target_date, target_time)
-        except ValueError:
-            return {"error": "Invalid date or time format"}
-
-        if scheduled_datetime <= datetime.now():
-            return {"error": "Reschedule time must be in the future"}
-
-        available_slots = appt_crud.get_available_slots(
-            db,
-            appointment.doctor_id,
-            target_date,
-            exclude_appointment_id=appointment.id,
+        appointment = PatientService._own_future_appointment(db, patient, appointment_id)
+        scheduled = PatientService._slot_time(appointment_date, appointment_time)
+        PatientService._check_patient_free(db, patient, appointment_date, exclude_id=appointment.id)
+        free = appt_crud.get_available_slots(
+            db, appointment.doctor_id, appointment_date, exclude_appointment_id=appointment.id
         )
-        if appointment_time not in available_slots:
-            return {"error": "Selected time slot is not available"}
-
-        updated = appt_crud.reschedule_appointment(db, appointment_id, scheduled_datetime)
+        if appointment_time not in free:
+            raise HTTPException(409, SLOT_TAKEN)
+        try:
+            updated = appt_crud.reschedule_appointment(db, appointment_id, scheduled)
+        except IntegrityError:
+            db.rollback()
+            raise HTTPException(409, SLOT_TAKEN)
         return {
-            "success": True,
             "message": "Appointment rescheduled successfully",
-            "appointment": updated.to_dict(include_computed_status=True) if updated else None,
+            "appointment": PatientService._appointment_view(updated),
         }
-
-
-# Made with Bob

@@ -19,17 +19,6 @@ def create_message(db: Session, department: str, sender_username: str, message_t
     return message
 
 
-def get_by_department(db: Session, department: str, limit: int = 100):
-    """Get chat messages for a specific department, ordered by timestamp (newest first)"""
-    return (
-        db.query(DepartmentChatMessage)
-        .filter(DepartmentChatMessage.department == department)
-        .order_by(DepartmentChatMessage.timestamp.desc())
-        .limit(limit)
-        .all()
-    )
-
-
 def get_all(db: Session, limit: int = 100):
     """Get all chat messages across all departments, ordered by timestamp (newest first)"""
     return (
@@ -38,6 +27,3 @@ def get_all(db: Session, limit: int = 100):
         .limit(limit)
         .all()
     )
-
-
-# Made with Bob

@@ -1,27 +1,21 @@
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 
+import PatientFields, { emptyPatient } from "../../components/PatientFields.jsx";
 import Navbar from "../../components/Navbar.jsx";
-import { createAdminDoctor, createAdminPatient, getAdminDepartments } from "../../api/index.js";
-
-const emptyPatient = {
-  name: "",
-  date_of_birth: "",
-  age: "",
-  blood_group: "",
-  allergies: "",
-  phone: "",
-  email: "",
-  address: "",
-};
+import { AppContext } from "../../context/AppContext.jsx";
+import { createAdminDoctor, createAdminPatient, errorMessage, getAdminDepartments } from "../../api/index.js";
 
 const emptyDoctor = {
   name: "",
+  username: "",
+  password: "",
   department_id: "",
   specialization: "",
   is_available: true,
 };
 
 const CreateAccount = () => {
+  const { isDemoSession } = useContext(AppContext);
   const [activeTab, setActiveTab] = useState("patient");
   const [departments, setDepartments] = useState([]);
   const [patientForm, setPatientForm] = useState(emptyPatient);
@@ -36,7 +30,7 @@ const CreateAccount = () => {
         setDepartments(response.data.departments ?? []);
       })
       .catch((err) => {
-        console.error("Failed to load departments:", err);
+        setError(`Departments could not be loaded. ${errorMessage(err)}`);
       });
   }, []);
 
@@ -60,20 +54,11 @@ const CreateAccount = () => {
     setLoading(true);
 
     try {
-      const payload = {
-        ...patientForm,
-        age: patientForm.age ? Number(patientForm.age) : null,
-      };
-      const response = await createAdminPatient(payload);
-      if (response.data.error) {
-        setError(response.data.error);
-      } else {
-        setMessage(response.data.message ?? "Patient account created.");
-        setPatientForm(emptyPatient);
-      }
+      const response = await createAdminPatient(patientForm);
+      setMessage(`${response.data.message}. Username: ${response.data.username}`);
+      setPatientForm(emptyPatient);
     } catch (err) {
-      console.error("Create patient failed:", err);
-      setError(err.response?.data?.error || "Failed to create patient.");
+      setError(errorMessage(err));
     } finally {
       setLoading(false);
     }
@@ -91,15 +76,10 @@ const CreateAccount = () => {
         department_id: Number(doctorForm.department_id),
       };
       const response = await createAdminDoctor(payload);
-      if (response.data.error) {
-        setError(response.data.error);
-      } else {
-        setMessage(response.data.message ?? "Doctor account created.");
-        setDoctorForm(emptyDoctor);
-      }
+      setMessage(`${response.data.message}. Username: ${response.data.username}`);
+      setDoctorForm(emptyDoctor);
     } catch (err) {
-      console.error("Create doctor failed:", err);
-      setError(err.response?.data?.error || "Failed to create doctor.");
+      setError(errorMessage(err));
     } finally {
       setLoading(false);
     }
@@ -109,6 +89,11 @@ const CreateAccount = () => {
     <div className="space-y-8">
       <Navbar title="Create Account" subtitle="Admin-only account creation" />
 
+      {isDemoSession && (
+        <p className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          Creating accounts is turned off in the demo. The forms are shown so you can see how they work.
+        </p>
+      )}
       {error && (
         <div className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-600">
           {error}
@@ -146,93 +131,15 @@ const CreateAccount = () => {
           </button>
         </div>
 
+        <fieldset disabled={isDemoSession} className="min-w-0 disabled:opacity-60">
         {activeTab === "patient" ? (
           <form onSubmit={submitPatient} className="mt-6 grid gap-4 md:grid-cols-2">
-            <label className="text-sm font-semibold text-slate-600">
-              Full name
-              <input
-                name="name"
-                value={patientForm.name}
-                onChange={handlePatientChange}
-                className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                required
-              />
-            </label>
-            <label className="text-sm font-semibold text-slate-600">
-              Date of birth
-              <input
-                type="date"
-                name="date_of_birth"
-                value={patientForm.date_of_birth}
-                onChange={handlePatientChange}
-                className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                required
-              />
-            </label>
-            <label className="text-sm font-semibold text-slate-600">
-              Age
-              <input
-                type="number"
-                name="age"
-                value={patientForm.age}
-                onChange={handlePatientChange}
-                className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                min="0"
-                required
-              />
-            </label>
-            <label className="text-sm font-semibold text-slate-600">
-              Blood group
-              <input
-                name="blood_group"
-                value={patientForm.blood_group}
-                onChange={handlePatientChange}
-                className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                required
-              />
-            </label>
-            <label className="text-sm font-semibold text-slate-600">
-              Allergies
-              <input
-                name="allergies"
-                value={patientForm.allergies}
-                onChange={handlePatientChange}
-                className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                placeholder="None"
-              />
-            </label>
-            <label className="text-sm font-semibold text-slate-600">
-              Phone
-              <input
-                name="phone"
-                value={patientForm.phone}
-                onChange={handlePatientChange}
-                className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                required
-              />
-            </label>
-            <label className="text-sm font-semibold text-slate-600">
-              Email
-              <input
-                type="email"
-                name="email"
-                value={patientForm.email}
-                onChange={handlePatientChange}
-                className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                required
-              />
-            </label>
-            <label className="text-sm font-semibold text-slate-600 md:col-span-2">
-              Address
-              <textarea
-                name="address"
-                value={patientForm.address}
-                onChange={handlePatientChange}
-                className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                rows="3"
-                required
-              />
-            </label>
+            <PatientFields
+              form={patientForm}
+              onChange={handlePatientChange}
+              labelClass="text-sm font-semibold text-slate-600"
+              inputClass="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+            />
             <div className="md:col-span-2 flex justify-end">
               <button
                 type="submit"
@@ -252,6 +159,31 @@ const CreateAccount = () => {
                 value={doctorForm.name}
                 onChange={handleDoctorChange}
                 className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                required
+              />
+            </label>
+            <label className="text-sm font-semibold text-slate-600">
+              Username
+              <input
+                name="username"
+                value={doctorForm.username}
+                onChange={handleDoctorChange}
+                className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                minLength={3}
+                autoCapitalize="none"
+                required
+              />
+            </label>
+            <label className="text-sm font-semibold text-slate-600">
+              Password (8 or more characters)
+              <input
+                name="password"
+                value={doctorForm.password}
+                onChange={handleDoctorChange}
+                className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                type="password"
+                minLength={8}
+                autoComplete="new-password"
                 required
               />
             </label>
@@ -301,6 +233,7 @@ const CreateAccount = () => {
             </div>
           </form>
         )}
+        </fieldset>
       </div>
     </div>
   );

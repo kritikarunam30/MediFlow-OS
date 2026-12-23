@@ -1,3 +1,5 @@
+"""Simulated vitals scored by fixed rules. This is a demonstration, not a model or a clinical tool."""
+
 import random
 from datetime import datetime, timedelta
 
@@ -53,7 +55,7 @@ class PredictiveEmergencyService:
                     "spo2": round(spo2, 1)
                 })
                 
-            risk_level, score, reason = PredictiveEmergencyService.predict_risk(readings, p["trend"])
+            risk_level, score, reason = PredictiveEmergencyService.score_risk(readings)
             
             results.append({
                 "patient_id": p["id"],
@@ -68,39 +70,32 @@ class PredictiveEmergencyService:
         return results
 
     @staticmethod
-    def predict_risk(readings, trend_category):
-        """Mock ML algorithm analyzing vitals variance and trend"""
-        latest = readings[-1]
-        hr = latest["heart_rate"]
-        sys = latest["blood_pressure_sys"]
-        spo2 = latest["spo2"]
-        
-        # Calculate Delta over the 6 readings
-        hr_delta = hr - readings[0]["heart_rate"]
-        spo2_delta = spo2 - readings[0]["spo2"]
-        
-        score = 10
-        reason = "Stable vitals"
-        level = "Stable"
-        
-        if trend_category == "critical" or spo2 < 90 or hr > 120 or sys < 90:
-            level = "Critical"
-            score = random.randint(85, 99)
-            reason = f"Rapid deterioration: SpO2 dropped by {abs(round(spo2_delta, 1))}%, HR spiked to {hr} bpm"
-        elif trend_category == "worsening" or spo2 < 94 or hr > 100:
-            level = "High"
-            score = random.randint(60, 84)
-            reason = "Warning: Sustained elevated heart rate and decreasing SpO2 trend"
-        elif abs(hr_delta) > 10 or abs(spo2_delta) > 2:
-            level = "Moderate"
-            score = random.randint(30, 59)
-            reason = "Minor vital fluctuations detected"
-        else:
-            score = random.randint(5, 29)
-            
-        return level, score, reason
-        
+    def score_risk(readings):
+        """Add points for out-of-range or worsening readings. The reason lists every rule that fired."""
+        first, latest = readings[0], readings[-1]
+        spo2, hr, sys = latest["spo2"], latest["heart_rate"], latest["blood_pressure_sys"]
+        spo2_drop = round(first["spo2"] - spo2, 1)
+        hr_rise = hr - first["heart_rate"]
+
+        rules = [
+            (spo2 < 90, 40, f"SpO2 {spo2}%"),
+            (90 <= spo2 < 94, 20, f"SpO2 {spo2}%"),
+            (hr > 120, 30, f"heart rate {hr} bpm"),
+            (100 < hr <= 120, 15, f"heart rate {hr} bpm"),
+            (sys < 90, 30, f"systolic BP {sys}"),
+            (spo2_drop > 2, 15, f"SpO2 fell {spo2_drop} points"),
+            (hr_rise > 10, 15, f"heart rate rose {hr_rise} bpm"),
+        ]
+        fired = [(points, reason) for matched, points, reason in rules if matched]
+        score = min(100, sum(points for points, _ in fired))
+        level = "Critical" if score >= 70 else "High" if score >= 40 else "Moderate" if score >= 15 else "Stable"
+        return level, score, "; ".join(reason for _, reason in fired) or "All readings in range"
+
     @staticmethod
     def acknowledge_alert(patient_id: int):
         PredictiveEmergencyService._acknowledged_alerts.add(patient_id)
         return {"success": True, "message": "Alert acknowledged"}
+
+    @staticmethod
+    def reset():
+        PredictiveEmergencyService._acknowledged_alerts.clear()

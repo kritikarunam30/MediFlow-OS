@@ -46,5 +46,3 @@ class QueueEntry(Base):
             "joined_at": self.joined_at.isoformat() if self.joined_at else None,
             "updated_at": self.updated_at.isoformat() if self.updated_at else None,
         }
-
-# Made with Bob

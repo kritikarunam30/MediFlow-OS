@@ -1,12 +1,15 @@
+import threading
+
 import pandas as pd
 import numpy as np
 from datetime import datetime, timedelta
 from prophet import Prophet
-from ml.training_data import generate_training_data, generate_india_holidays, generate_flu_spike_events
+from ml.training_data import generate_training_data, generate_flu_spike_events
 
 
 # Module-level singleton to cache the trained model
 _forecaster = None
+_forecaster_lock = threading.Lock()
 
 
 class SurgeForecaster:
@@ -32,10 +35,7 @@ class SurgeForecaster:
             seasonality_mode='additive'  # Additive pattern (not multiplicative)
         )
         
-        # Add India holidays for better prediction accuracy
-        india_holidays = generate_india_holidays()
-        for holiday in india_holidays:
-            self.model.add_country_holidays(country_name='IN')
+        self.model.add_country_holidays(country_name='IN')
         
         # Add custom events (flu spikes, etc.)
         flu_events = generate_flu_spike_events()
@@ -82,7 +82,7 @@ class SurgeForecaster:
         # RMSE (Root Mean Squared Error)
         self.rmse = float(np.sqrt(np.mean((actual - predicted) ** 2)))
         
-        print(f"Model Accuracy Metrics:")
+        print("Model Accuracy Metrics:")
         print(f"  MAPE: {self.mape:.2f}%")
         print(f"  RMSE: {self.rmse:.2f} patients/day")
     
@@ -106,7 +106,7 @@ class SurgeForecaster:
                 "training_days": 180,
                 "last_trained": "2024-05-16",
                 "seasonality": ["weekly"],
-                "accuracy_mape": 12.5
+                "training_fit_mape": 12.5
               }
             }
         """
@@ -140,11 +140,13 @@ class SurgeForecaster:
                 "threshold": 120,
                 "model_info": {
                     "model_type": "Prophet (Time-Series)",
+                    "synthetic_data": True,
                     "training_days": len(self.training_data),
                     "last_trained": self.last_trained,
                     "seasonality": ["weekly", "holidays"],
-                    "accuracy_mape": round(self.mape, 1),
-                    "accuracy_rmse": round(self.rmse, 1),
+                    # Measured on the training data itself, so this is fit, not accuracy
+                    "training_fit_mape": round(self.mape, 1),
+                    "training_fit_rmse": round(self.rmse, 1),
                     "features": ["weekly_pattern", "india_holidays", "flu_events"]
                 }
             }
@@ -168,10 +170,10 @@ class SurgeForecaster:
                 "threshold": 120,
                 "model_info": {
                     "model_type": "Fallback (Mock)",
+                    "synthetic_data": True,
                     "training_days": 0,
                     "last_trained": datetime.now().strftime("%Y-%m-%d"),
-                    "seasonality": ["none"],
-                    "accuracy_mape": 0.0
+                    "seasonality": ["none"]
                 }
             }
 
@@ -182,8 +184,9 @@ def get_forecaster() -> SurgeForecaster:
     This ensures the model is trained only once on first request.
     """
     global _forecaster
-    if _forecaster is None:
-        _forecaster = SurgeForecaster()
+    with _forecaster_lock:  # two first requests must not both train the model
+        if _forecaster is None:
+            _forecaster = SurgeForecaster()
     return _forecaster
 
 
@@ -201,6 +204,3 @@ def generate_forecast(days: int) -> dict:
     """
     forecaster = get_forecaster()
     return forecaster.generate_forecast(days)
-
-
-# Made with Bob

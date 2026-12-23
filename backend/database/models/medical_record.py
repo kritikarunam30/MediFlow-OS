@@ -137,5 +137,3 @@ class Vaccination(Base):
             "vaccination_date": self.vaccination_date.isoformat() if self.vaccination_date else None,
             "notes": self.notes,
         }
-
-# Made with Bob

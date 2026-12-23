@@ -12,6 +12,7 @@ from .prescription import Prescription, PrescriptionItem
 from .medical_record import MedicalRecord, Medication, LabResult, Vaccination
 from .admin_user import AdminUser
 from .department_chat import DepartmentChatMessage
+from .account import Account
 
 __all__ = [
     "Department",
@@ -28,6 +29,5 @@ __all__ = [
     "Vaccination",
     "AdminUser",
     "DepartmentChatMessage",
+    "Account",
 ]
-
-# Made with Bob

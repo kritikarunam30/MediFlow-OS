@@ -1,526 +1,381 @@
-import { useState, useRef, useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
+
+import {
+  errorMessage,
+  getDoctorPatients,
+  postDoctorScribe,
+  postDoctorScribeAudio,
+  readSession,
+  saveConsultation,
+  scribeSocketUrl,
+} from "../../api/index.js";
+import LoadState from "../../components/LoadState.jsx";
 import Navbar from "../../components/Navbar.jsx";
-import { postDoctorScribe } from "../../api/index.js";
+import useLoad from "../../hooks/useLoad.js";
+
+const MODES = [
+  { id: "text", label: "Text" },
+  { id: "record", label: "Record" },
+  { id: "upload", label: "Upload audio" },
+];
+const MED_FIELDS = ["name", "dosage", "frequency", "duration"];
+
+const formatTime = (seconds) =>
+  `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
 
 const AIScribe = () => {
-  const [transcript, setTranscript] = useState("");
-  const [result, setResult] = useState(null);
-  const [isLoading, setIsLoading] = useState(false);
-  const [isRecording, setIsRecording] = useState(false);
-  const [isPaused, setIsPaused] = useState(false);
-  const [recordingTime, setRecordingTime] = useState(0);
-  const [mode, setMode] = useState("text"); // "text" or "audio"
-  const [audioMode, setAudioMode] = useState("realtime"); // "realtime" or "upload"
-  
-  const mediaRecorderRef = useRef(null);
-  const audioChunksRef = useRef([]);
-  const wsRef = useRef(null);
-  const timerRef = useRef(null);
-  const streamRef = useRef(null);
+  const { data, error: loadError, loading, reload } = useLoad(getDoctorPatients);
+  const patients = data?.patients ?? [];
 
-  // Cleanup on unmount
+  const [patientId, setPatientId] = useState("");
+  const [mode, setMode] = useState("text");
+  const [transcript, setTranscript] = useState("");
+  const [draft, setDraft] = useState(null);
+  const [busy, setBusy] = useState(null); // what is running, as shown to the doctor
+  const [error, setError] = useState(null);
+  const [saved, setSaved] = useState(null);
+  const [recording, setRecording] = useState("idle"); // idle | recording | paused
+  const [seconds, setSeconds] = useState(0);
+
+  const recorderRef = useRef(null);
+  const socketRef = useRef(null);
+
   useEffect(() => {
-    return () => {
-      stopRecording();
-      if (wsRef.current) {
-        wsRef.current.close();
+    if (recording !== "recording") return undefined;
+    const timer = setInterval(() => setSeconds((prev) => prev + 1), 1000);
+    return () => clearInterval(timer);
+  }, [recording]);
+
+  // Leaving the page discards a recording and releases the microphone.
+  useEffect(
+    () => () => {
+      const recorder = recorderRef.current;
+      if (recorder) {
+        recorder.onstop = null;
+        recorder.stream.getTracks().forEach((track) => track.stop());
       }
-      if (timerRef.current) {
-        clearInterval(timerRef.current);
+      socketRef.current?.close();
+    },
+    []
+  );
+
+  const reset = () => {
+    setTranscript("");
+    setDraft(null);
+    setError(null);
+  };
+
+  const showDraft = (result) => {
+    setTranscript(result.transcript);
+    setDraft({ mode: result.mode, notes: result.notes, medications: result.medications });
+  };
+
+  const run = async (label, action) => {
+    setBusy(label);
+    setError(null);
+    setSaved(null);
+    try {
+      await action();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const generate = (text) =>
+    run("Drafting notes…", async () => showDraft((await postDoctorScribe(Number(patientId), text)).data));
+
+  const handleUpload = (event) => {
+    const file = event.target.files[0];
+    event.target.value = "";
+    if (file) {
+      run("Transcribing and drafting notes…", async () =>
+        showDraft((await postDoctorScribeAudio(patientId, file)).data)
+      );
+    }
+  };
+
+  const sendRecording = (blob) => {
+    setBusy("Transcribing…");
+    const socket = new WebSocket(scribeSocketUrl());
+    socketRef.current = socket;
+    let finished = false;
+    const finish = (message) => {
+      if (finished) return;
+      finished = true;
+      setBusy(null);
+      if (message) setError(message);
+    };
+
+    socket.onopen = () => socket.send(JSON.stringify({ token: readSession()?.token }));
+    socket.onmessage = (event) => {
+      const message = JSON.parse(event.data);
+      if (message.type === "ready") {
+        socket.send(blob);
+        socket.send(JSON.stringify({ command: "stop" }));
+      } else if (message.type === "transcript_final") {
+        finish();
+        setTranscript(message.transcript);
+        generate(message.transcript);
+      } else if (message.type === "error") {
+        finish(message.message);
       }
     };
-  }, []);
-
-
+    socket.onclose = () => finish("The connection closed before the transcript was ready. Please try again.");
+  };
 
   const startRecording = async () => {
+    setError(null);
+    setSaved(null);
+    setDraft(null);
     try {
-      setTranscript("");
-
-      // Request microphone access
-      const stream = await navigator.mediaDevices.getUserMedia({ 
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          sampleRate: 16000
-        } 
-      });
-      streamRef.current = stream;
-
-      if (audioMode === "realtime") {
-        // WebSocket real-time transcription
-        startWebSocketRecording(stream);
-      } else {
-        // Record for later upload
-        startLocalRecording(stream);
-      }
-
-      setIsRecording(true);
-      setIsPaused(false);
-      
-      // Start timer
-      timerRef.current = setInterval(() => {
-        setRecordingTime(prev => prev + 1);
-      }, 1000);
-
-    } catch (error) {
-      console.error("Error accessing microphone:", error);
-      alert("Could not access microphone. Please check permissions.");
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream, { mimeType: "audio/webm" });
+      const chunks = [];
+      recorder.ondataavailable = (event) => chunks.push(event.data);
+      recorder.onstop = () => {
+        stream.getTracks().forEach((track) => track.stop());
+        recorderRef.current = null;
+        sendRecording(new Blob(chunks, { type: "audio/webm" }));
+      };
+      recorder.start(1000);
+      recorderRef.current = recorder;
+      setSeconds(0);
+      setRecording("recording");
+    } catch {
+      setError("Could not use the microphone. Allow access in your browser, or type the transcript.");
     }
   };
 
-  const startWebSocketRecording = (stream) => {
-    // Connect to WebSocket
-    const clientId = `client_${Date.now()}`;
-    const ws = new WebSocket(`ws://localhost:8000/api/ws/scribe/${clientId}`);
-    wsRef.current = ws;
-
-    ws.onopen = () => {
-      console.log("WebSocket connected");
-    };
-
-    ws.onmessage = (event) => {
-      const data = JSON.parse(event.data);
-      
-      if (data.type === "transcript_final") {
-        console.log("Received final transcript from WebSocket");
-        setTranscript(data.transcript);
-        generateFromTranscript(data.transcript);
-      } else if (data.type === "error") {
-        console.error("WebSocket error:", data.message);
-        alert(`Transcription error: ${data.message}`);
-        setIsRecording(false);
-      } else if (data.type === "stopped") {
-        console.log("WebSocket transcription stopped");
-      }
-    };
-
-    ws.onerror = (error) => {
-      console.error("WebSocket error:", error);
-      alert("WebSocket connection error. Make sure the backend is running.");
-    };
-
-    // Set up MediaRecorder to send audio chunks via WebSocket
-    const mediaRecorder = new MediaRecorder(stream, {
-      mimeType: 'audio/webm'
-    });
-    
-    mediaRecorder.ondataavailable = (event) => {
-      if (event.data.size > 0) {
-        audioChunksRef.current.push(event.data);
-      }
-    };
-
-    mediaRecorder.onstop = () => {
-      if (audioMode !== "realtime" || !wsRef.current) {
-        return;
-      }
-
-      if (audioChunksRef.current.length > 0 && wsRef.current.readyState === WebSocket.OPEN) {
-        const completeRecording = new Blob(audioChunksRef.current, { type: "audio/webm" });
-        wsRef.current.send(completeRecording);
-        wsRef.current.send(JSON.stringify({ command: "stop" }));
-      }
-    };
-
-    audioChunksRef.current = [];
-    mediaRecorder.start(1000); // Collect chunks until stop, then transcribe once
-    mediaRecorderRef.current = mediaRecorder;
-  };
-
-  const startLocalRecording = (stream) => {
-    audioChunksRef.current = [];
-    
-    const mediaRecorder = new MediaRecorder(stream);
-    
-    mediaRecorder.ondataavailable = (event) => {
-      if (event.data.size > 0) {
-        audioChunksRef.current.push(event.data);
-      }
-    };
-
-    mediaRecorder.start();
-    mediaRecorderRef.current = mediaRecorder;
-  };
-
-  const pauseRecording = () => {
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state === "recording") {
-      mediaRecorderRef.current.pause();
-      setIsPaused(true);
-      if (timerRef.current) {
-        clearInterval(timerRef.current);
-      }
-    }
-  };
-
-  const resumeRecording = () => {
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state === "paused") {
-      mediaRecorderRef.current.resume();
-      setIsPaused(false);
-      timerRef.current = setInterval(() => {
-        setRecordingTime(prev => prev + 1);
-      }, 1000);
+  const togglePause = () => {
+    if (recording === "recording") {
+      recorderRef.current?.pause();
+      setRecording("paused");
+    } else {
+      recorderRef.current?.resume();
+      setRecording("recording");
     }
   };
 
   const stopRecording = () => {
-    if (mediaRecorderRef.current) {
-      mediaRecorderRef.current.stop();
-    }
-
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach(track => track.stop());
-    }
-
-    if (timerRef.current) {
-      clearInterval(timerRef.current);
-    }
-
-    setIsRecording(false);
-    setIsPaused(false);
+    recorderRef.current?.stop();
+    setRecording("idle");
   };
 
-  const handleFileUpload = async (event) => {
-    const file = event.target.files[0];
-    if (!file) return;
+  const editMedication = (index, field, value) =>
+    setDraft((prev) => ({
+      ...prev,
+      medications: prev.medications.map((item, i) => (i === index ? { ...item, [field]: value } : item)),
+    }));
 
-    const formData = new FormData();
-    formData.append("audio", file);
-    formData.append("patient_name", "Ravi Kumar");
-    formData.append("patient_age", "35");
-
-    setIsLoading(true);
-    
-    try {
-      console.log("Uploading audio file:", file.name, file.size, "bytes");
-      const response = await fetch("http://localhost:8000/api/doctor/scribe/audio", {
-        method: "POST",
-        body: formData
+  const handleSave = () =>
+    run("Saving…", async () => {
+      const response = await saveConsultation({
+        patient_id: Number(patientId),
+        soap_notes: draft.notes,
+        transcript,
+        medications: draft.medications
+          .filter((item) => item.name?.trim())
+          .map(({ name, dosage, frequency, duration, instructions }) => ({
+            name,
+            dosage,
+            frequency,
+            duration,
+            instructions,
+          })),
       });
-      
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-      }
-      
-      const data = await response.json();
-      console.log("Audio upload response:", data);
-      
-      if (data.transcription) {
-        setTranscript(data.transcription.formatted_transcript);
-        console.log("✓ Transcript set from audio upload");
-      }
-      
-      if (data.notes && data.prescription) {
-        setResult({
-          notes: data.notes,
-          prescription: data.prescription
-        });
-        console.log("✓ Successfully set result with notes and prescription from audio");
-      } else if (!data.notes || !data.prescription) {
-        console.warn("Incomplete response - missing notes or prescription:", data);
-        alert("Audio processed but notes or prescription generation failed.");
-      }
-    } catch (error) {
-      console.error("Error uploading audio:", error);
-      alert(`Error: Failed to process audio file. ${error.message || "Please try again."}`);
-    } finally {
-      setIsLoading(false);
-    }
-  };
+      reset();
+      setSaved(response.data.message);
+    });
 
-  const generateFromTranscript = async (sourceTranscript) => {
-    const trimmedTranscript = sourceTranscript.trim();
-    if (!trimmedTranscript) return;
-
-    setIsLoading(true);
-    
-    try {
-      const response = await postDoctorScribe({ transcript: trimmedTranscript });
-      
-      if (!response.data) {
-        throw new Error("No data in response");
-      }
-      
-      const { notes, prescription, full_prescription } = response.data;
-      
-      // Validate response
-      if (!notes) {
-        alert("Error: Server returned no notes.");
-        return;
-      }
-      
-      if (!prescription) {
-        alert("Error: Server returned no prescription.");
-        return;
-      }
-      
-      // Handle prescription - ensure it's an array
-      let prescriptionData = prescription;
-      
-      if (!Array.isArray(prescriptionData)) {
-        if (full_prescription && full_prescription.medications) {
-          prescriptionData = full_prescription.medications;
-        } else {
-          prescriptionData = [];
-        }
-      }
-      
-      setResult({
-        notes,
-        prescription: prescriptionData,
-        ...response.data
-      });
-    } catch (error) {
-      console.error("Error generating from transcript:", error);
-      alert(`Error: Failed to generate notes and prescription.\n\nDetails: ${error.message}`);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleGenerate = async () => {
-    await generateFromTranscript(transcript);
-  };
-
-  const handleCopy = () => {
-    if (!result?.notes) return;
-    navigator.clipboard.writeText(result.notes);
-  };
-
-  const formatTime = (seconds) => {
-    const mins = Math.floor(seconds / 60);
-    const secs = seconds % 60;
-    return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
-  };
+  const locked = !!busy || recording !== "idle";
+  const primary = "px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 disabled:bg-slate-300 disabled:text-slate-600";
+  const secondary = "px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-sm font-semibold hover:bg-slate-50 disabled:opacity-50";
 
   return (
     <div className="space-y-8">
       <Navbar title="AI Scribe" subtitle="Consultation Assistant" />
-
-      {/* Mode Selection */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-6">
-        <h3 className="text-lg font-semibold text-slate-900 mb-4">Input Mode</h3>
-        <div className="flex gap-4">
-          <button
-            className={`px-4 py-2 rounded-xl text-sm font-semibold ${
-              mode === "text"
-                ? "bg-blue-600 text-white"
-                : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-            }`}
-            onClick={() => setMode("text")}
-          >
-            Text Input
-          </button>
-          <button
-            className={`px-4 py-2 rounded-xl text-sm font-semibold ${
-              mode === "audio"
-                ? "bg-blue-600 text-white"
-                : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-            }`}
-            onClick={() => setMode("audio")}
-          >
-            Audio Recording
-          </button>
-        </div>
-
-        {mode === "audio" && (
-          <div className="mt-4 flex gap-4">
-            <button
-              className={`px-4 py-2 rounded-xl text-sm font-semibold ${
-                audioMode === "realtime"
-                  ? "bg-green-600 text-white"
-                  : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-              }`}
-              onClick={() => setAudioMode("realtime")}
+      <LoadState
+        loading={loading}
+        error={loadError}
+        onRetry={reload}
+        hasData={!!data}
+        empty={!!data && patients.length === 0}
+        emptyText="You have no patients yet. The scribe needs a patient to attach notes to."
+      >
+        <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-6">
+          <label className="block text-sm font-semibold text-slate-700">
+            Patient
+            <select
+              value={patientId}
+              disabled={locked}
+              onChange={(event) => {
+                // A draft belongs to one patient, so changing patient clears it.
+                setPatientId(event.target.value);
+                setSaved(null);
+                reset();
+              }}
+              className="mt-2 block w-full max-w-md rounded-xl border border-slate-200 px-3 py-2 text-sm font-normal"
             >
-              Real-time Transcription
-            </button>
-            <button
-              className={`px-4 py-2 rounded-xl text-sm font-semibold ${
-                audioMode === "upload"
-                  ? "bg-green-600 text-white"
-                  : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-              }`}
-              onClick={() => setAudioMode("upload")}
-            >
-              Upload Audio File
-            </button>
+              <option value="">Choose a patient</option>
+              {patients.map((patient) => (
+                <option key={patient.id} value={patient.id}>
+                  {patient.name}, age {patient.age}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Input method">
+            {MODES.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                aria-pressed={mode === item.id}
+                disabled={locked}
+                onClick={() => setMode(item.id)}
+                className={mode === item.id ? primary : secondary}
+              >
+                {item.label}
+              </button>
+            ))}
           </div>
-        )}
-      </div>
 
-      {/* Patient Info */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-4">
-        <div>
-          <p className="text-sm text-slate-500">Current consultation</p>
-          <h3 className="text-lg font-semibold text-slate-900">Ravi Kumar</h3>
-          <p className="text-sm text-slate-600">Age: 35 | Chief complaint: Chest discomfort</p>
-        </div>
-
-        {/* Audio Recording Controls */}
-        {mode === "audio" && audioMode === "realtime" && (
-          <div className="space-y-4">
-            <div className="flex items-center gap-4">
-              {!isRecording ? (
-                <button
-                  className="px-6 py-3 rounded-xl bg-red-600 text-white text-sm font-semibold hover:bg-red-700 flex items-center gap-2"
-                  onClick={startRecording}
-                >
-                  <span className="w-3 h-3 bg-white rounded-full"></span>
-                  Start Recording
+          {mode === "record" && (
+            <div className="flex flex-wrap items-center gap-3">
+              {recording === "idle" ? (
+                <button type="button" className={primary} disabled={!patientId || locked} onClick={startRecording}>
+                  Start recording
                 </button>
               ) : (
                 <>
-                  {!isPaused ? (
-                    <button
-                      className="px-6 py-3 rounded-xl bg-yellow-600 text-white text-sm font-semibold hover:bg-yellow-700"
-                      onClick={pauseRecording}
-                    >
-                      Pause
-                    </button>
-                  ) : (
-                    <button
-                      className="px-6 py-3 rounded-xl bg-green-600 text-white text-sm font-semibold hover:bg-green-700"
-                      onClick={resumeRecording}
-                    >
-                      Resume
-                    </button>
-                  )}
-                  <button
-                    className="px-6 py-3 rounded-xl bg-slate-600 text-white text-sm font-semibold hover:bg-slate-700"
-                    onClick={stopRecording}
-                  >
-                    Stop Recording
+                  <button type="button" className={secondary} onClick={togglePause}>
+                    {recording === "paused" ? "Resume" : "Pause"}
                   </button>
-                  <div className="text-lg font-mono text-slate-700">
-                    {formatTime(recordingTime)}
-                  </div>
-                  {isRecording && !isPaused && (
-                    <div className="flex items-center gap-2">
-                      <span className="w-3 h-3 bg-red-600 rounded-full animate-pulse"></span>
-                      <span className="text-sm text-slate-600">Recording...</span>
-                    </div>
-                  )}
+                  <button type="button" className={primary} onClick={stopRecording}>
+                    Stop and transcribe
+                  </button>
+                  <span className="font-mono text-slate-700">{formatTime(seconds)}</span>
                 </>
               )}
+              <p className="w-full text-xs text-slate-500">The transcript appears after you stop recording.</p>
             </div>
-          </div>
-        )}
+          )}
 
-        {/* File Upload */}
-        {mode === "audio" && audioMode === "upload" && (
-          <div>
-            <label className="block text-sm font-semibold text-slate-700 mb-2">
-              Upload Audio File
-            </label>
-            <input
-              type="file"
-              accept="audio/*"
-              onChange={handleFileUpload}
-              className="block w-full text-sm text-slate-500 file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-sm file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100"
-            />
-            <p className="text-xs text-slate-500 mt-2">
-              Supported formats: WAV, MP3, FLAC, OGG
-            </p>
-          </div>
-        )}
-
-        {/* Text Input */}
-        {mode === "text" && (
-          <>
-            <div>
-              <label className="text-sm font-semibold text-slate-700">
-                Conversation transcript
-              </label>
-              <textarea
-                className="mt-2 w-full min-h-[160px] border border-slate-200 rounded-xl p-3 text-sm text-slate-900"
-                value={transcript}
-                onChange={(event) => setTranscript(event.target.value)}
-                placeholder="Enter or paste the consultation transcript here..."
+          {mode === "upload" && (
+            <label className="block text-sm font-semibold text-slate-700">
+              Audio file
+              <input
+                type="file"
+                accept="audio/*"
+                disabled={!patientId || locked}
+                onChange={handleUpload}
+                className="mt-2 block w-full text-sm font-normal text-slate-600"
               />
-            </div>
+              <span className="text-xs font-normal text-slate-500">WAV, MP3, FLAC, OGG or WebM, up to 10 MB</span>
+            </label>
+          )}
 
-            <button
-              className="px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 disabled:bg-slate-300"
-              onClick={handleGenerate}
-              disabled={isLoading || !transcript}
-            >
-              {isLoading ? "Generating..." : "Generate Notes & Prescription"}
-            </button>
-          </>
-        )}
-
-        {/* Real-time Transcript Display */}
-        {mode === "audio" && audioMode === "realtime" && transcript && (
-          <div className="mt-4">
-            <label className="text-sm font-semibold text-slate-700">Live Transcript</label>
-            <div className="mt-2 w-full min-h-[160px] border border-slate-200 rounded-xl p-3 text-sm text-slate-900 bg-slate-50 whitespace-pre-line">
-              {transcript || "Transcript will appear here as you speak..."}
-            </div>
-            {isLoading && (
-              <p className="mt-2 text-sm text-slate-500">Generating prescription from transcript...</p>
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* Results */}
-      {result && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div className="bg-white border border-slate-200 rounded-2xl p-6">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-semibold text-slate-900">SOAP Notes</h3>
+          {(mode === "text" || transcript) && (
+            <div>
+              <label className="block text-sm font-semibold text-slate-700">
+                Conversation transcript
+                <textarea
+                  className="mt-2 w-full min-h-[160px] border border-slate-200 rounded-xl p-3 text-sm font-normal text-slate-900"
+                  value={transcript}
+                  maxLength={20000}
+                  disabled={locked}
+                  onChange={(event) => setTranscript(event.target.value)}
+                  placeholder="Paste or type a made-up consultation…"
+                />
+              </label>
               <button
-                className="text-xs font-semibold text-blue-600 hover:text-blue-700"
-                onClick={handleCopy}
+                type="button"
+                className={`mt-3 ${primary}`}
+                onClick={() => generate(transcript)}
+                disabled={locked || !patientId || !transcript.trim()}
               >
-                Copy
+                Draft notes
+              </button>
+              {!patientId && <p className="mt-2 text-xs text-slate-500">Choose a patient first.</p>}
+            </div>
+          )}
+
+          {busy && <p role="status" className="text-sm text-slate-600">{busy}</p>}
+          {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+          {saved && <p role="status" className="rounded-xl border border-green-200 bg-green-50 p-3 text-sm text-green-800">{saved}</p>}
+        </div>
+
+        {draft && (
+          <div className="mt-8 bg-white border border-slate-200 rounded-2xl p-6 space-y-6">
+            <p
+              className={`rounded-xl border px-4 py-3 text-sm ${
+                draft.mode === "ai" ? "border-blue-200 bg-blue-50 text-blue-900" : "border-amber-300 bg-amber-50 text-amber-900"
+              }`}
+            >
+              {draft.mode === "ai"
+                ? "Drafted by AI and may contain mistakes. Check it against the consultation before saving."
+                : "AI is unavailable, so this is a blank template. Nothing here was generated."}
+            </p>
+
+            <label className="block text-lg font-semibold text-slate-900">
+              SOAP notes
+              <textarea
+                className="mt-3 w-full min-h-[260px] text-sm font-normal text-slate-700 border border-slate-200 rounded-xl p-3"
+                value={draft.notes}
+                onChange={(event) => setDraft({ ...draft, notes: event.target.value })}
+              />
+            </label>
+
+            <div>
+              <h3 className="text-lg font-semibold text-slate-900">Medicines mentioned</h3>
+              {draft.medications.length === 0 && <p className="mt-2 text-sm text-slate-500">None found in the transcript.</p>}
+              <div className="mt-3 space-y-3">
+                {draft.medications.map((item, index) => (
+                  <div key={index} className="grid gap-2 rounded-xl border border-slate-200 p-3 sm:grid-cols-2 xl:grid-cols-5">
+                    {MED_FIELDS.map((field) => (
+                      <label key={field} className="text-xs capitalize text-slate-500">
+                        {field}
+                        <input
+                          value={item[field] ?? ""}
+                          onChange={(event) => editMedication(index, field, event.target.value)}
+                          className="mt-1 w-full rounded-lg border border-slate-200 px-2 py-1.5 text-sm text-slate-900"
+                        />
+                      </label>
+                    ))}
+                    <button
+                      type="button"
+                      className={`${secondary} self-end`}
+                      onClick={() => setDraft({ ...draft, medications: draft.medications.filter((_, i) => i !== index) })}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ))}
+              </div>
+              <button
+                type="button"
+                className={`mt-3 ${secondary}`}
+                onClick={() => setDraft({ ...draft, medications: [...draft.medications, { name: "" }] })}
+              >
+                Add medicine
               </button>
             </div>
-            <textarea
-              className="w-full min-h-[200px] text-sm text-slate-600 border border-slate-200 rounded-xl p-3"
-              value={result.notes}
-              onChange={(e) => setResult({ ...result, notes: e.target.value })}
-            />
-          </div>
 
-          <div className="bg-white border border-slate-200 rounded-2xl p-6">
-            <h3 className="text-lg font-semibold text-slate-900 mb-4">Prescription</h3>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="text-slate-500">
-                  <tr>
-                    <th className="py-2 font-medium">Medication</th>
-                    <th className="py-2 font-medium">Dosage</th>
-                    <th className="py-2 font-medium">Duration</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {Array.isArray(result.prescription) && result.prescription.length > 0 ? (
-                    result.prescription.map((item, index) => (
-                      <tr key={index} className="border-t border-slate-100">
-                        <td className="py-2 text-slate-700">{item.name || item.medication || "-"}</td>
-                        <td className="py-2 text-slate-700">{item.dosage || "-"}</td>
-                        <td className="py-2 text-slate-700">{item.duration || "-"}</td>
-                      </tr>
-                    ))
-                  ) : (
-                    <tr className="border-t border-slate-100">
-                      <td colSpan="3" className="py-4 text-center text-slate-500">
-                        No medications found in prescription
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
+            <div className="flex flex-wrap gap-3 border-t border-slate-200 pt-4">
+              <button type="button" className={primary} disabled={locked || !draft.notes.trim()} onClick={handleSave}>
+                Approve and save to record
+              </button>
+              <button type="button" className={secondary} disabled={locked} onClick={reset}>
+                Discard
+              </button>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </LoadState>
     </div>
   );
 };
 
 export default AIScribe;
-
-// Made with Bob

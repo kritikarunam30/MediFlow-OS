@@ -1,9 +1,9 @@
+from fastapi import HTTPException
 from sqlalchemy.orm import Session
-from crud import department as dept_crud, queue as queue_crud, department_chat as chat_crud
-from crud import patient as patient_crud, doctor as doctor_crud
-from database.models import Department, QueueEntry
+
+from crud import department as dept_crud, department_chat as chat_crud, queue as queue_crud
+from database.models import QueueEntry
 from mock_data.medicine_inventory import MEDICINE_INVENTORY
-from ml.surge_model import generate_forecast
 
 
 class AdminService:
@@ -18,7 +18,7 @@ class AdminService:
         return {
             "total_patients_today": total_patients,
             "avg_wait_time_min": int(avg_wait),
-            "beds_available": 38,  # This could be calculated from department capacity
+            "patients_waiting": len(queue_entries),
             "departments_on_alert": len(high_congestion_depts),
         }
 
@@ -31,6 +31,9 @@ class AdminService:
     @staticmethod
     def get_surge_forecast(days: int = 7):
         """Get surge prediction forecast using Prophet ML"""
+        # Imported on first use: Prophet takes seconds to load and few requests need it.
+        from ml.surge_model import generate_forecast
+
         return generate_forecast(days)
 
     @staticmethod
@@ -56,57 +59,13 @@ class AdminService:
         }
 
     @staticmethod
-    def create_patient(db: Session, payload: dict):
-        """Create a patient account from the admin dashboard"""
-        if payload.get("email") and patient_crud.get_by_email(db, payload["email"]):
-            return {"error": "A patient with this email already exists"}
-
-        if payload.get("phone") and patient_crud.get_by_phone(db, payload["phone"]):
-            return {"error": "A patient with this phone already exists"}
-
-        patient = patient_crud.create(
-            db,
-            name=payload["name"],
-            date_of_birth=payload.get("date_of_birth"),
-            age=payload.get("age"),
-            blood_group=payload.get("blood_group"),
-            allergies=payload.get("allergies"),
-            phone=payload.get("phone"),
-            email=payload.get("email"),
-            address=payload.get("address"),
-        )
-
-        return {
-            "success": True,
-            "message": f"Patient account created for {patient.name}",
-            "patient": patient.to_dict(),
-        }
-
-    @staticmethod
-    def create_doctor(db: Session, payload: dict):
-        """Create a doctor account from the admin dashboard"""
-        department_id = payload.get("department_id")
-        department = dept_crud.get(db, department_id)
-        if not department:
-            return {"error": "Department not found"}
-
-        if payload.get("name") and doctor_crud.get_by_name(db, payload["name"]):
-            return {"error": "A doctor with this name already exists"}
-
-        doctor = doctor_crud.create(
-            db,
-            name=payload["name"],
-            department_id=department_id,
-            specialization=payload.get("specialization"),
-            is_available=payload.get("is_available", True),
-            appointments_today=payload.get("appointments_today", 0),
-        )
-
-        return {
-            "success": True,
-            "message": f"Doctor account created for {doctor.name}",
-            "doctor": doctor.to_dict(),
-        }
+    def mark_queue_entry_done(db: Session, entry_id: int):
+        entry = db.get(QueueEntry, entry_id)
+        if entry is None:
+            raise HTTPException(404, "Queue entry not found")
+        entry.status = "Done"
+        db.commit()
+        return {"message": f"{entry.token_number} marked as done"}
 
     @staticmethod
     def get_medicine_inventory():
@@ -122,14 +81,6 @@ class AdminService:
         return {"messages": [msg.to_dict() for msg in messages]}
 
     @staticmethod
-    def get_chat_messages(db: Session, department: str, limit: int = 100):
-        """Get chat messages for a specific department"""
-        messages = chat_crud.get_by_department(db, department, limit)
-        # Reverse to show oldest first
-        messages.reverse()
-        return {"messages": [msg.to_dict() for msg in messages]}
-
-    @staticmethod
     def send_chat_message(db: Session, department: str, sender_username: str, message_text: str):
         """Send a new chat message"""
         message = chat_crud.create_message(db, department, sender_username, message_text)
@@ -137,6 +88,3 @@ class AdminService:
             "success": True,
             "message": message.to_dict()
         }
-
-
-# Made with Bob

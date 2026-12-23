@@ -2,7 +2,7 @@
 Base CRUD operations for MediFlow OS
 """
 
-from typing import Any, Dict, Generic, List, Optional, Type, TypeVar, Union
+from typing import Any, Dict, Generic, List, Optional, Type, TypeVar
 from sqlalchemy.orm import Session
 from database.connection import Base
 
@@ -131,5 +131,3 @@ class CRUDBase(Generic[ModelType]):
             Total count
         """
         return db.query(self.model).count()
-
-# Made with Bob
