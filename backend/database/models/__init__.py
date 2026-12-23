@@ -13,6 +13,8 @@ from .medical_record import MedicalRecord, Medication, LabResult, Vaccination
 from .admin_user import AdminUser
 from .department_chat import DepartmentChatMessage
 from .account import Account
+from .note_chunk import NoteChunk
+from .ai_usage import AIUsage
 
 __all__ = [
     "Department",
@@ -30,4 +32,6 @@ __all__ = [
     "AdminUser",
     "DepartmentChatMessage",
     "Account",
+    "NoteChunk",
+    "AIUsage",
 ]
