@@ -65,6 +65,18 @@ def count_ai_request(account: Account, db: Session) -> None:
     ai_total.hit("all")
 
 
+def ai_unavailable(account: Account, db: Session) -> str | None:
+    """Like `count_ai_request`, but a used-up daily allowance is returned as a message instead
+    of an error, for work the doctor can finish by hand."""
+    ai_by_user.hit(str(account.id))
+    try:
+        ai_usage.check_budget(db)
+        ai_total.hit("all")
+    except HTTPException as error:
+        return error.detail
+    return None
+
+
 def limit_ai(
     account: Account = Depends(current_account),
     _doctor=Depends(require_doctor),  # first, or anyone signed in could use up the daily allowance

@@ -92,7 +92,7 @@ NUMBER_WORDS = {
 } | {"thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90}
 
 
-def _numbers(text: str) -> set[float]:
+def numbers_in(text: str) -> set[float]:
     words = re.findall(r"[a-z]+", text.lower())
     return {float(number) for number in re.findall(r"\d+(?:\.\d+)?", text)} | {
         float(NUMBER_WORDS[word]) for word in words if word in NUMBER_WORDS
@@ -105,7 +105,7 @@ def check_claims(claims: list[Claim], sources: dict[str, dict]) -> tuple[list[di
     for claim in claims:
         cited = [source_id for source_id in dict.fromkeys(claim.source_ids) if source_id in sources]
         evidence = " ".join(f"{sources[s]['date']} {sources[s]['text']}" for s in cited)
-        if cited and _numbers(claim.text) <= _numbers(evidence):
+        if cited and numbers_in(claim.text) <= numbers_in(evidence):
             kept.append({
                 "text": claim.text.strip(),
                 # "Last month" in a note means the month before that note, so the date must be shown.
