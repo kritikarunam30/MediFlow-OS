@@ -12,6 +12,8 @@ This is a demonstration project. It uses fictional data only, makes no claim of 
 
 **MediFlow Assistant** answers a doctor's question about one patient, such as "What changed since the last visit?" Every statement links to the visit note, test result or medicine it came from. If the records do not contain the answer, it says so. It gives no diagnosis or treatment advice.
 
+**Prepare a follow-up** is a small AI agent. It reads the doctor's latest notes, checks booked visits and free times, and drafts a visit and a message to the patient, showing each step. The doctor can edit, approve or discard the draft. Nothing is booked before approval, and messages are simulated and never sent.
+
 **Admins** manage the waiting queue, chat between departments and view a demand forecast. Creating accounts is limited to the Administration department, and the medicine list to Pharmacy.
 
 **AI Scribe** drafts SOAP notes from typed text, an uploaded audio file or a recording. The recording is transcribed after it is stopped. Notes are saved to the patient's record only after the doctor reviews and approves them. If no AI provider is available, it opens a blank template and says so.
@@ -48,6 +50,21 @@ Notes are split by SOAP section and stored as vectors in the same database: pgve
 Each question is logged with its sources, time and estimated cost. Gemini stops for the day at `AI_DAILY_BUDGET_USD`.
 
 [docs/EVALUATION.md](docs/EVALUATION.md) has the measured results on a fixed set of questions, with every answer. To repeat it with your own key: `python scripts/evaluate_assistant.py --database eval.db --report ../docs/EVALUATION.md`.
+
+## How the follow-up agent works
+
+The model chooses which of four tools to call next: read the latest visits, list booked visits, find free times, or submit a draft. No tool can book, save to the record or send, and none accepts a patient ID. Booking has its own endpoint, which only the doctor's approval calls.
+
+In early tests the model made up dates and advice, so the server checks its work instead of trusting the prompt:
+
+- **Dates:** the model must quote the words in the doctor's plan that say when, such as "in three months". The server checks the quote and works out the date. Without such words, the doctor chooses.
+- **Message:** the server writes the name, date and time. Each extra line needs a quote from the plan, and is refused if it adds other words or numbers, mentions medicines, or repeats a time such as "in two weeks", which counts from the visit and not from the day the patient reads it. The server also checks which parts of the plan no line covers. The model gets one chance to correct its draft. After that, refused lines are left out and gaps are shown to the doctor.
+- **Limits:** 5 model calls and 8 tool calls per run, within the daily spending cap.
+- **Failure:** if the AI is unavailable, the doctor gets a blank draft to finish by hand.
+
+Each run is stored with its steps and the doctor's decision. [docs/EVALUATION_FOLLOW_UP.md](docs/EVALUATION_FOLLOW_UP.md) has the results of live test scenarios.
+
+Most of this could be a fixed sequence of steps. The agent is useful where the next step depends on what the last one found, such as a visit that is already booked.
 
 ## Stack
 
@@ -98,6 +115,7 @@ Backend tests use a temporary SQLite database. Set `TEST_DATABASE_URL` to an emp
 ## Known limitations
 
 - Request limits are kept in memory, so they reset on restart and assume one server process. The daily spending cap is kept in the database. It is an estimate checked before each request, so requests already running can pass it slightly. It does not cover Groq.
+- The follow-up agent understands times written like "in three months", "after ten days" or "next week". For other wording, the doctor chooses the date.
 - The assistant can still leave something out or word it badly. The evaluation is small and uses fictional notes.
 - On Google's free tier, Google may use what is sent to improve its products. Use fictional data only.
 - Demo visitors share the same accounts, so they see each other's changes until the next reset.
