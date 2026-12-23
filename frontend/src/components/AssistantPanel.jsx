@@ -86,7 +86,12 @@ const AssistantPanel = ({ patientId }) => {
               <ul className="mt-2 space-y-3">
                 {answer.claims.map((claim, index) => (
                   <li key={index}>
-                    <p>{showDates(claim.text)}</p>
+                    <p>
+                      {claim.noted_on.length > 0 && (
+                        <span className="font-semibold">Note of {showDates(claim.noted_on.join(" and "))}: </span>
+                      )}
+                      {showDates(claim.text)}
+                    </p>
                     <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs">
                       {claim.sources.map((source) => (
                         // A plain link, so the browser scrolls to the item and marks it as :target.

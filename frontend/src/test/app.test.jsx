@@ -179,13 +179,13 @@ describe("patient record and assistant", () => {
 
   it("links every statement to an item that is on the page", async () => {
     const { container } = start(answer({
-      claims: [{ text: "Ankle swelling was noted on 2026-12-02.", sources: [{ id: "note-5", label: "Visit note, 2 Dec 2026" }] }],
+      claims: [{ text: "Slipped two weeks ago.", noted_on: ["2026-12-02"], sources: [{ id: "note-5", label: "Visit note, 2 Dec 2026" }] }],
       removed_claims: 1,
     }));
     await ask();
     const link = await screen.findByRole("link", { name: "Visit note, 2 Dec 2026" });
     expect(container.querySelector(link.getAttribute("href"))).toHaveTextContent("Ankle swelling");
-    expect(screen.getByText("Ankle swelling was noted on 2 Dec 2026.")).toBeInTheDocument();
+    expect(screen.getByText(/Slipped two weeks ago/)).toHaveTextContent("Note of 2 Dec 2026: Slipped two weeks ago.");
     expect(screen.getByText(/Removed because the source did not support it: 1 statement\./)).toBeInTheDocument();
     expect(sent.find((r) => r.key.endsWith("/ask")).body).toEqual({ question: "What changed since the last visit?" });
   });

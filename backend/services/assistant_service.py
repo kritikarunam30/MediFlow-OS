@@ -44,7 +44,7 @@ Only when the status is "answered", list claims:
 - For each claim give the source_id of every record that supports it.
 - Copy numbers, doses, units and dates exactly as they are written. Never calculate or convert.
 - If records from different dates disagree, use the latest and say its date.
-- A visit note describes time from its own date, not from today. Never write "last month", "two weeks ago" or similar. Write "about two weeks before the visit on <date>" instead.
+- Use one claim per visit note. The app shows the note's date beside it, so leave the visit date out, and copy words such as "last month" or "two weeks ago" exactly as the note has them.
 - To say what changed since the last visit, give one claim for every item in changes_between_last_two_visits, then one claim for each complaint or finding the patient reported in latest_visit_note.
 For every other status, claims must be empty."""
 
@@ -84,8 +84,19 @@ def hide_name(question: str, name: str) -> str:
     return re.sub(rf"\b(?:{'|'.join(map(re.escape, words))})\b", "the patient", question, flags=re.IGNORECASE)
 
 
+# "One" is left out because it is usually not a number, as in "one of the notes".
+NUMBER_WORDS = {
+    word: value for value, word in enumerate(
+        "two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen "
+        "seventeen eighteen nineteen twenty".split(), start=2)
+} | {"thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90}
+
+
 def _numbers(text: str) -> set[float]:
-    return {float(number) for number in re.findall(r"\d+(?:\.\d+)?", text)}
+    words = re.findall(r"[a-z]+", text.lower())
+    return {float(number) for number in re.findall(r"\d+(?:\.\d+)?", text)} | {
+        float(NUMBER_WORDS[word]) for word in words if word in NUMBER_WORDS
+    }
 
 
 def check_claims(claims: list[Claim], sources: dict[str, dict]) -> tuple[list[dict], int]:
@@ -97,6 +108,8 @@ def check_claims(claims: list[Claim], sources: dict[str, dict]) -> tuple[list[di
         if cited and _numbers(claim.text) <= _numbers(evidence):
             kept.append({
                 "text": claim.text.strip(),
+                # "Last month" in a note means the month before that note, so the date must be shown.
+                "noted_on": sorted({sources[s]["date"] for s in cited if sources[s]["type"] == "Visit note"}),
                 "sources": [{"id": s, "label": sources[s]["label"]} for s in cited],
             })
     return kept, len(claims) - len(kept)

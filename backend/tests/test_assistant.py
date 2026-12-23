@@ -187,7 +187,10 @@ def test_changes_between_visits_come_from_the_database(db, ids):
 
 # --- Checks on the answer ---
 
-SOURCES = {"lab-1": {"date": "2026-12-02", "text": "Systolic BP: 138 mmHg", "label": "Test result"}}
+SOURCES = {
+    "lab-1": {"type": "Test result", "date": "2026-12-02", "text": "Systolic BP: 138 mmHg", "label": "Test result"},
+    "note-1": {"type": "Visit note", "date": "2026-01-17", "text": "Surgery last month. Four cups of tea.", "label": "Note"},
+}
 
 
 @pytest.mark.parametrize("claim,cited,kept", [
@@ -195,10 +198,18 @@ SOURCES = {"lab-1": {"date": "2026-12-02", "text": "Systolic BP: 138 mmHg", "lab
     ("Systolic BP was 128 mmHg.", ["lab-1"], False),  # number not in the source
     ("Systolic BP was 138 mmHg.", [], False),  # no source
     ("Systolic BP was 138 mmHg.", ["lab-999"], False),  # a source we never sent
+    ("Surgery about eleven months before the visit.", ["note-1"], False),  # the model really wrote this once
+    ("Drinks 4 cups of tea.", ["note-1"], True),
 ])
 def test_unsupported_claims_are_removed(claim, cited, kept):
     claims, removed = check_claims([Claim(text=claim, source_ids=cited)], SOURCES)
     assert (len(claims), removed) == ((1, 0) if kept else (0, 1))
+
+
+def test_statements_from_notes_carry_the_date_of_the_note():
+    claims, _ = check_claims([Claim(text="Surgery last month.", source_ids=["note-1"]),
+                              Claim(text="BP 138 mmHg", source_ids=["lab-1"])], SOURCES)
+    assert [claim["noted_on"] for claim in claims] == [["2026-01-17"], []]
 
 
 def test_an_answer_with_no_valid_claims_becomes_not_in_records(sign_in, gemini, ids):
