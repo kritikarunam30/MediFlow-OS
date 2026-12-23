@@ -15,6 +15,7 @@ from .department_chat import DepartmentChatMessage
 from .account import Account
 from .note_chunk import NoteChunk
 from .ai_usage import AIUsage
+from .follow_up import FollowUp
 
 __all__ = [
     "Department",
@@ -34,4 +35,5 @@ __all__ = [
     "Account",
     "NoteChunk",
     "AIUsage",
+    "FollowUp",
 ]

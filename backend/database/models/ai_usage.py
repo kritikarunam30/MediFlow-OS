@@ -13,7 +13,7 @@ class AIUsage(Base):
     id = Column(Integer, primary_key=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     day = Column(Date, nullable=False, index=True)  # hospital-local, for the daily spending cap
-    kind = Column(String(20), nullable=False)  # scribe or question
+    kind = Column(String(20), nullable=False)  # scribe, question or follow_up
     # Plain numbers, not foreign keys: the log and the cap must survive a demo reset.
     doctor_id = Column(Integer, nullable=False)
     patient_id = Column(Integer, nullable=False)
