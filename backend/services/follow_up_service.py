@@ -146,6 +146,28 @@ def due_date(words: str, visited: date) -> date | None:
     return date(year, month, min(visited.day, calendar.monthrange(year, month)[1]))
 
 
+def about_medicines(text: str, medicines: list[str]) -> bool:
+    """Changes to medicines belong in a conversation, so the message never mentions them."""
+    names = "|".join(map(re.escape, medicines)) or "(?!)"
+    return bool(re.search(
+        rf"\b(?:{names}|tablets?|pills?|capsules?|doses?|dosage|medicines?|medications?|insulin|mg|mcg|ml)\b|\d(?:mg|mcg|ml)\b",
+        text, re.IGNORECASE,
+    ))
+
+
+def not_covered(plan: str, quotes: list[str], medicines: list[str], visited: date, booked_day: date | None) -> list[str]:
+    """Sentences of the plan that no line restates, except those a line may not restate."""
+    used, missing = [_plain(quote) for quote in quotes], []
+    for sentence in re.split(r"(?<=[.!?])\s+|\n+", plan):
+        words = _plain(sentence)
+        if not words or any(quote in words or words in quote for quote in used) or about_medicines(sentence, medicines):
+            continue
+        if booked_day and (due := due_date(sentence, visited)) and due > booked_day:
+            continue
+        missing.append(sentence.strip())
+    return missing
+
+
 def problem_with(line: Line, plan: str, medicines: list[str], visited: date, booked_day: date | None) -> str | None:
     """Why a line may not go to the patient, or None if the plan supports it."""
     if not quoted(line.quote, plan):
@@ -154,8 +176,8 @@ def problem_with(line: Line, plan: str, medicines: list[str], visited: date, boo
         return "it has a number that is not in the quote"
     if due_date(line.text, visited) or re.search(r"\b(today|tonight|tomorrow)\b", line.text, re.IGNORECASE):
         return "its time counts from the visit, so the patient would read it wrongly. Leave the time out"
-    if any(re.search(rf"\b{re.escape(name)}\b", line.text, re.IGNORECASE) for name in medicines):
-        return "it names a medicine"
+    if about_medicines(line.text, medicines):
+        return "it is about medicines"
     source = re.findall(r"[a-z]+", line.quote.lower())
     unsupported = [
         word for word in re.findall(r"[a-z]+", line.text.lower())
@@ -273,10 +295,17 @@ class Run:
         chosen = args.time if args.time in self.offered else None
         if args.time and not chosen and not self.booked:
             problems.append(f"Time \"{args.time}\": find_free_times did not offer it")
-        if problems and self.submissions == 1:
-            raise ToolError(". ".join(problems) + ". Correct this, or leave it out")
-        # After one chance to correct itself, whatever is still unsupported is left out.
-        self.draft = {"time": chosen, "lines": kept, "removed": problems}
+        missing = not_covered(self.plan, [x["quote"] for x in kept], self.medicines, visited, booked_day)
+        if (problems or missing) and self.submissions == 1:
+            advice = [f"{problem}. Write it again with only plain words and words from its quote" for problem in problems]
+            if missing:
+                advice.append(
+                    f"No line covers this part of the plan: \"{' '.join(missing)}\" Submit all lines again, and add one "
+                    "for anything there that the patient should bring, do or have checked"
+                )
+            raise ToolError(". ".join(advice))
+        # After one chance to correct itself, unsupported lines are dropped and gaps are shown to the doctor.
+        self.draft = {"time": chosen, "lines": kept, "removed": problems, "missing": missing}
         text = "Prepared the draft" + (f" and left out {len(problems)} unsupported parts" if problems else "")
         return {"accepted": True}, text, problems or None
 
@@ -360,7 +389,7 @@ def prepare(doctor_id: int, patient_id: int, unavailable: str | None = None) -> 
 
 
 def save_draft(db: Session, run: Run, steps: list[dict], failure: str | None) -> dict:
-    found = run.draft or {"time": None, "lines": [], "removed": []}
+    found = run.draft or {"time": None, "lines": [], "removed": [], "missing": []}
     booked = booked_visits(db, run.doctor_id, run.patient_id)
     timing = None if booked else run.timing
     if booked:
@@ -379,6 +408,7 @@ def save_draft(db: Session, run: Run, steps: list[dict], failure: str | None) ->
         "source": run.visits[0]["id"] if run.visits else None,
         "lines": found["lines"],
         "removed": found["removed"],
+        "missing": found["missing"],
         "plan": run.plan,  # shown beside the draft, so the doctor can see what it leaves out
         "failure": failure,
     }

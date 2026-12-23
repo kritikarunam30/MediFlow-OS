@@ -223,7 +223,7 @@ describe("follow-up", () => {
   });
   const draft = (over) => ({
     id: 3, kind: "new_visit", time: "2027-03-01 11:00", date: "2027-03-01", reason: "The plan says three months.", source: "note-5",
-    lines: [{ text: "Please have your test repeated.", quote: "Repeat the test in three months" }], removed: [], failure: null, plan: "Repeat the test in three months. Walk daily.",
+    lines: [{ text: "Please have your test repeated.", quote: "Repeat the test in three months" }], removed: [], missing: ["Walk daily."], failure: null, plan: "Repeat the test in three months. Walk daily.",
     message: { before: "Dear Asha Test,\n\nPlease come for a follow-up visit with Dr. Test on {time}.", after: "Please contact the hospital." },
     ...over,
   });
@@ -259,6 +259,7 @@ describe("follow-up", () => {
     expect(screen.getByText(/on Monday, 1 March 2027 at 11:00 AM/)).toBeInTheDocument();
     expect(screen.getByText(/restates your plan: “Repeat the test in three months”/)).toBeInTheDocument();
     expect(screen.getByText("Repeat the test in three months. Walk daily.")).toBeInTheDocument();
+    expect(screen.getByText(/Not in the draft message: “Walk daily.”/)).toBeInTheDocument();
     expect(posts()).toEqual(["POST /api/doctor/patients/7/follow-up"]);
 
     await userEvent.selectOptions(await screen.findByLabelText("Time"), "09:00");

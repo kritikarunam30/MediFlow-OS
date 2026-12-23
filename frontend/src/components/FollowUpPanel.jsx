@@ -121,6 +121,11 @@ const Draft = ({ draft, onDone }) => {
           <p className="mt-1 whitespace-pre-line">{draft.plan}</p>
         </div>
       )}
+      {draft.missing.length > 0 && (
+        <p className="rounded-lg bg-amber-100 p-3 text-xs text-amber-900">
+          Not in the draft message: “{draft.missing.join(" ")}” Add it above if the patient should know.
+        </p>
+      )}
       {draft.lines.length > 0 && (
         <div className="text-xs text-slate-600">
           <p className="font-semibold">Where the extra lines come from</p>
