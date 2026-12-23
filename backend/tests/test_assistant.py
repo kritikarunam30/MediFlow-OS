@@ -216,6 +216,13 @@ def test_citations_point_to_items_on_the_record_page(sign_in, gemini, ids):
     assert claim["sources"][0]["id"] == newest and claim["sources"][0]["label"].startswith("Visit note, ")
 
 
+def test_what_changed_always_includes_the_latest_note(sign_in, gemini, ids):
+    """Even when the search itself finds only older visits."""
+    ask(sign_in("dr.meera"), ids["lakshmi"], "Slipped in the bathroom and bruised the left elbow?")
+    latest = gemini.prompts[0].split('"latest_visit_note"')[1].split('"records"')[0]
+    assert "Occasional ankle swelling" in latest and "note-" in latest
+
+
 @pytest.mark.parametrize("bad", [{}, {"status": "maybe", "claims": []}, {"status": "answered", "claims": "x"}])
 def test_malformed_model_output_is_a_clean_error(sign_in, gemini, ids, bad):
     gemini.answer = bad

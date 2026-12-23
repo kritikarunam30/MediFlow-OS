@@ -44,7 +44,8 @@ Only when the status is "answered", list claims:
 - For each claim give the source_id of every record that supports it.
 - Copy numbers, doses, units and dates exactly as they are written. Never calculate or convert.
 - If records from different dates disagree, use the latest and say its date.
-- To say what changed since the last visit, use every item in changes_between_last_two_visits, then new complaints from the latest visit note.
+- A visit note describes time from its own date, not from today. Never write "last month", "two weeks ago" or similar. Write "about two weeks before the visit on <date>" instead.
+- To say what changed since the last visit, give one claim for every item in changes_between_last_two_visits, then one claim for each complaint or finding the patient reported in latest_visit_note.
 For every other status, claims must be empty."""
 
 SCHEMA = {
@@ -143,8 +144,10 @@ def collect_sources(record: dict, chunks) -> dict[str, dict]:
 
 def build_prompt(question: str, record: dict, sources: dict[str, dict]) -> str:
     # JSON quoting means text inside a note cannot close the RECORDS block and pose as the question.
+    latest = record["visits"][0]["id"] if record["visits"] else None
     data = {
         "changes_between_last_two_visits": record["changes"],
+        "latest_visit_note": {"source_id": latest, **sources[latest]} if latest in sources else None,
         "records": [
             {"source_id": item_id, "type": s["type"], "date": s["date"], "text": s["text"]}
             for item_id, s in sources.items()
