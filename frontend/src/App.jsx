@@ -27,6 +27,7 @@ import DeptChat from "./pages/admin/DeptChat.jsx";
 import EmergencyControl from "./pages/admin/EmergencyControl.jsx";
 import DoctorDashboard from "./pages/doctor/DoctorDashboard.jsx";
 import PatientList from "./pages/doctor/PatientList.jsx";
+import PatientRecord from "./pages/doctor/PatientRecord.jsx";
 import AIScribe from "./pages/doctor/AIScribe.jsx";
 import PatientDashboard from "./pages/patient/PatientDashboard.jsx";
 import BookAppointment from "./pages/patient/BookAppointment.jsx";
@@ -154,6 +155,7 @@ const App = () => {
       >
         <Route index element={<DoctorDashboard />} />
         <Route path="patients" element={<PatientList />} />
+        <Route path="patients/:patientId" element={<PatientRecord />} />
         <Route path="ai-scribe" element={<AIScribe />} />
       </Route>
 

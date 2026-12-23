@@ -153,6 +153,67 @@ describe("AI Scribe", () => {
   });
 });
 
+describe("patient record and assistant", () => {
+  const record = {
+    patient: { id: "patient-7", name: "Asha Test", age: 40, blood_group: "O+", allergies: null },
+    diagnoses: [], vaccinations: [], upcoming: [],
+    medications: [{ id: "medicine-2", name: "Testamol", dosage: "5 mg", active: true, started: "2026-09-01", ended: null }],
+    labs: [{ id: "lab-3", date: "2026-12-02", name: "Systolic BP", value: "138", unit: "mmHg" }],
+    visits: [{ id: "note-5", date: "2026-12-02", notes: "SUBJECTIVE:\nAnkle swelling" }],
+    changes: null,
+  };
+  const answer = (over) => ({ status: "answered", message: null, claims: [], removed_claims: 0, incomplete: false, retrieved: [], ...over });
+  const start = (reply) => {
+    writeSession(doctorSession);
+    routes = {
+      "GET /api/doctor/patients": { patients },
+      "GET /api/doctor/patients/7/record": record,
+      "POST /api/doctor/patients/7/ask": reply,
+    };
+    return open("/doctor/patients");
+  };
+  const ask = async () => {
+    await userEvent.click(await screen.findByRole("link", { name: "Open record: Asha Test" }));
+    await userEvent.click(await screen.findByRole("button", { name: "What changed since the last visit?" }));
+  };
+
+  it("links every statement to an item that is on the page", async () => {
+    const { container } = start(answer({
+      claims: [{ text: "Ankle swelling was noted on 2026-12-02.", sources: [{ id: "note-5", label: "Visit note, 2 Dec 2026" }] }],
+      removed_claims: 1,
+    }));
+    await ask();
+    const link = await screen.findByRole("link", { name: "Visit note, 2 Dec 2026" });
+    expect(container.querySelector(link.getAttribute("href"))).toHaveTextContent("Ankle swelling");
+    expect(screen.getByText("Ankle swelling was noted on 2 Dec 2026.")).toBeInTheDocument();
+    expect(screen.getByText(/Removed because the source did not support it: 1 statement\./)).toBeInTheDocument();
+    expect(sent.find((r) => r.key.endsWith("/ask")).body).toEqual({ question: "What changed since the last visit?" });
+  });
+
+  it("says when the records do not answer, and when some notes were not searched", async () => {
+    start(answer({ status: "not_in_records", message: "The records you can see do not answer this.", incomplete: true }));
+    await ask();
+    expect(await screen.findByText("The records you can see do not answer this.")).toBeInTheDocument();
+    expect(screen.getByText(/may be incomplete/)).toBeInTheDocument();
+  });
+
+  it("keeps the record usable when the assistant fails", async () => {
+    start(() => { throw httpError(503, "The assistant is unavailable right now. The record itself still works."); });
+    await ask();
+    expect(await screen.findByRole("alert")).toHaveTextContent("The record itself still works");
+    expect(screen.getByText("Systolic BP: 138 mmHg")).toBeInTheDocument();
+    expect(screen.getByText(/does not diagnose or suggest treatment/)).toBeInTheDocument();
+  });
+
+  it("explains a record the doctor may not open", async () => {
+    writeSession(doctorSession);
+    routes = { "GET /api/doctor/patients/8/record": () => { throw httpError(404, "Patient not found"); } };
+    open("/doctor/patients/8");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Patient not found");
+    expect(screen.queryByText("MediFlow Assistant")).toBeNull();
+  });
+});
+
 describe("demo mode", () => {
   it("labels the data as fictional and signs in with one click", async () => {
     routes = {

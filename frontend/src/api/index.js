@@ -81,6 +81,9 @@ export const sendChatMessage = (messageText) => api.post("/api/admin/chat", { me
 
 export const getDoctorDashboard = () => api.get("/api/doctor/dashboard");
 export const getDoctorPatients = () => api.get("/api/doctor/patients");
+export const getPatientRecord = (patientId) => api.get(`/api/doctor/patients/${patientId}/record`);
+export const askAboutPatient = (patientId, question) =>
+  api.post(`/api/doctor/patients/${patientId}/ask`, { question });
 export const getDoctorAppointmentsByStatus = () => api.get("/api/doctor/appointments-by-status");
 export const getDoctorAppointmentsRange = (startDate, endDate) =>
   api.get("/api/doctor/appointments-range", { params: { start_date: startDate, end_date: endDate } });
