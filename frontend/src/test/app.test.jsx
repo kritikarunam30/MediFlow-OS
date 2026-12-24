@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import api, { errorMessage, getDemo, readSession, writeSession } from "../api/index.js";
 import App from "../App.jsx";
+import ErrorBoundary from "../components/ErrorBoundary.jsx";
 import { AppProvider } from "../context/AppContext.jsx";
 
 const doctorSession = { token: "t", role: "doctor", user: { id: 1, name: "Dr. Test", department: "OPD" } };
@@ -150,6 +151,33 @@ describe("AI Scribe", () => {
       expect(saved.body).toMatchObject({ patient_id: 7, soap_notes: "PLAN: rest" });
       expect(saved.auth).toBe("Bearer t");
     });
+  });
+});
+
+describe("when something breaks", () => {
+  it("shows a way out instead of an empty page", () => {
+    const Broken = () => {
+      throw new Error("inner detail");
+    };
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    window.addEventListener("error", (event) => event.preventDefault(), { once: true }); // keeps the test output short
+    render(<ErrorBoundary><Broken /></ErrorBoundary>);
+    expect(screen.getByRole("alert")).toHaveTextContent("This page stopped working");
+    expect(screen.getByRole("button", { name: "Reload" })).toBeInTheDocument();
+    expect(screen.queryByText(/inner detail/)).not.toBeInTheDocument();
+  });
+
+  it("refuses a recording that is too large before uploading it", async () => {
+    writeSession(doctorSession);
+    routes = { "GET /api/doctor/patients": { patients } };
+    open("/doctor/ai-scribe");
+    await userEvent.selectOptions(await screen.findByLabelText("Patient"), "7");
+    await userEvent.click(screen.getByText("Upload audio"));
+    const big = new File(["a"], "visit.mp3", { type: "audio/mpeg" });
+    Object.defineProperty(big, "size", { value: 11 * 1024 * 1024 });
+    await userEvent.upload(document.querySelector('input[type="file"]'), big);
+    expect(await screen.findByText("Audio files must be 10 MB or smaller")).toBeInTheDocument();
+    expect(sent.some((r) => r.key === "POST /api/doctor/scribe/audio")).toBe(false);
   });
 });
 

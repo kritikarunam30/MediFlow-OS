@@ -19,6 +19,7 @@ const MODES = [
   { id: "upload", label: "Upload audio" },
 ];
 const MED_FIELDS = ["name", "dosage", "frequency", "duration"];
+const MAX_AUDIO_BYTES = 10 * 1024 * 1024; // the same limit as the server
 
 const formatTime = (seconds) =>
   `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
@@ -89,7 +90,11 @@ const AIScribe = () => {
   const handleUpload = (event) => {
     const file = event.target.files[0];
     event.target.value = "";
-    if (file) {
+    if (file?.size > MAX_AUDIO_BYTES) {
+      // Checked here too, so nobody waits for a long upload that will be refused.
+      setSaved(null);
+      setError("Audio files must be 10 MB or smaller");
+    } else if (file) {
       run("Transcribing and drafting notes…", async () =>
         showDraft((await postDoctorScribeAudio(patientId, file)).data)
       );
