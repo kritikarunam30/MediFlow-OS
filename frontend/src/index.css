@@ -4,40 +4,37 @@
 
 @layer base {
   body {
-    @apply bg-background text-on-background font-sans;
+    @apply bg-slate-50 font-sans text-ink;
   }
 
   h1,
   h2,
-  h3,
-  h4 {
+  h3 {
     @apply font-display;
   }
-}
 
-@layer components {
-  /* Solid Panel Effect */
-  .glass-panel {
-    background: #002238;
-    border: 1px solid rgba(93, 248, 216, 0.2);
-    box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
+  /* One visible focus mark everywhere. Dark areas set their own colour with .on-navy. */
+  :focus-visible {
+    outline: 3px solid theme("colors.brand.DEFAULT");
+    outline-offset: 2px;
   }
 
-  /* Glow Hover Effect */
-  .glow-hover:hover {
-    box-shadow: 0 0 20px rgba(93, 248, 216, 0.4);
-    border-color: rgba(93, 248, 216, 0.6);
+  .on-navy :focus-visible:not(.on-white *) {
+    outline-color: theme("colors.brand.bright");
   }
 
-  /* Material Symbols Icon Styling */
-  .material-symbols-outlined {
-    font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+  /* Headings and messages get focus from the app, not from the keyboard, so they need no mark. */
+  [tabindex="-1"]:focus {
+    outline: none;
   }
-}
 
-@layer utilities {
-  /* Cyan Glow Shadow */
-  .shadow-glow-cyan {
-    box-shadow: 0 0 8px rgba(93, 248, 216, 0.6);
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation: none !important;
+      transition: none !important;
+      scroll-behavior: auto !important;
+    }
   }
 }

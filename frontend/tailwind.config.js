@@ -1,66 +1,18 @@
 export default {
   content: ["./index.html", "./src/**/*.{js,jsx}"],
-  darkMode: "class",
   theme: {
     extend: {
       colors: {
-        // MediFlow OS Design System Colors
-        surface: '#001525',
-        'surface-bright': '#093c5d',
-        'surface-container-lowest': '#000f1d',
-        'surface-container-low': '#001d32',
-        'surface-container-high': '#002c48',
-        'on-surface': '#cde5ff',
-        'on-surface-variant': '#bacac4',
-        'outline-variant': '#3c4a45',
-        'surface-tint': '#39debf',
-        primary: '#f4fffa',
-        'primary-container': '#5df8d8',
-        'on-primary-container': '#00705e',
-        secondary: '#95cdf3',
-        'secondary-container': '#024e6f',
-        'on-secondary-container': '#87bfe4',
-        error: '#ffb4ab',
-        'on-error': '#690005',
-        'primary-fixed': '#60fbda',
-        'on-primary-fixed': '#00201a',
-        background: '#001525',
-        'on-background': '#cde5ff',
-        'surface-variant': '#013858',
+        // Navy frames the app and teal marks what can be pressed. Use `bright` only on navy.
+        navy: { DEFAULT: "#001525", raised: "#002238", line: "#1f4a68", text: "#cde5ff" },
+        brand: { DEFAULT: "#00705e", strong: "#005143", soft: "#e2f6f1", bright: "#5df8d8" },
+        ink: { DEFAULT: "#0f172a", muted: "#475569" },
+        // `strong` outlines fields and buttons, so it needs 3:1 against white.
+        line: { DEFAULT: "#e2e8f0", strong: "#7c8ba1" },
       },
       fontFamily: {
         sans: ["Inter", "system-ui", "sans-serif"],
         display: ["Geist", "system-ui", "sans-serif"],
-        mono: ["JetBrains Mono", "monospace"],
-        // Typography variants
-        'display-lg': ["Geist"],
-        'headline-lg': ["Geist"],
-        'body-md': ["Inter"],
-        'data-label': ["JetBrains Mono"],
-        'metric-xl': ["JetBrains Mono"],
-      },
-      fontSize: {
-        'display-lg': ['48px', { lineHeight: '1.1', letterSpacing: '-0.02em', fontWeight: '700' }],
-        'headline-lg': ['32px', { lineHeight: '1.2', fontWeight: '600' }],
-        'body-md': ['16px', { lineHeight: '1.6', fontWeight: '400' }],
-        'data-label': ['12px', { lineHeight: '1.0', letterSpacing: '0.05em', fontWeight: '500' }],
-        'metric-xl': ['40px', { lineHeight: '1.0', fontWeight: '700' }],
-      },
-      borderRadius: {
-        sm: '0.25rem',
-        DEFAULT: '0.5rem',
-        md: '0.75rem',
-        lg: '1rem',
-        xl: '1.5rem',
-        full: '9999px',
-      },
-      spacing: {
-        base: '8px',
-        gutter: '24px',
-        'margin-desktop': '48px',
-      },
-      boxShadow: {
-        'glow-cyan': '0 0 20px rgba(93, 248, 216, 0.4)',
       },
     },
   },
