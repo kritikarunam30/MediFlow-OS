@@ -1,65 +1,36 @@
-const ChatPanel = ({ messages, currentUsername }) => {
-  const formatTime = (timestamp) => {
-    const date = new Date(timestamp);
-    return date.toLocaleTimeString('en-US', {
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: true
-    });
-  };
+import { useEffect, useRef } from "react";
 
-  const getDepartmentColor = (department) => {
-    const colors = {
-      "Pharmacy": "bg-green-100 text-green-800 border-green-200",
-      "Radiology": "bg-purple-100 text-purple-800 border-purple-200",
-      "General Ward": "bg-amber-100 text-amber-800 border-amber-200",
-      "Administration": "bg-cyan-100 text-cyan-800 border-cyan-200"
-    };
-    return colors[department] || "bg-gray-100 text-gray-800 border-gray-200";
-  };
+import { dateKey, showDay } from "../dates.js";
+import { Empty } from "./ui.jsx";
+
+const formatTime = (timestamp) => {
+  const date = new Date(timestamp);
+  return `${showDay(dateKey(date))}, ${date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`;
+};
+
+const ChatPanel = ({ messages, currentUsername }) => {
+  const box = useRef(null);
+  const last = messages.at(-1)?.id;
+
+  useEffect(() => {
+    box.current.scrollTop = box.current.scrollHeight; // the newest message is at the bottom
+  }, [last]);
 
   return (
-    <div className="flex flex-col gap-3 max-h-[500px] overflow-y-auto px-2">
-      {messages.length === 0 ? (
-        <div className="text-center py-12 text-slate-400">
-          <p className="text-sm">No messages yet. Start the conversation!</p>
-        </div>
-      ) : (
-        messages.map((message, index) => {
-          const isCurrentUser = message.sender_username === currentUsername;
-          return (
-            <div
-              key={`${message.id || index}`}
-              className={`rounded-xl p-3 ${
-                isCurrentUser
-                  ? "bg-blue-50 border border-blue-200 ml-4 sm:ml-8"
-                  : "bg-slate-50 border border-slate-200 mr-4 sm:mr-8"
-              }`}
-            >
-              <div className="flex flex-wrap items-center justify-between gap-1 mb-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <p className={`text-sm font-semibold ${
-                    isCurrentUser ? "text-blue-900" : "text-slate-900"
-                  }`}>
-                    {isCurrentUser ? "You" : message.sender_username}
-                  </p>
-                  <span className={`text-xs px-2 py-0.5 rounded-full border ${getDepartmentColor(message.department)}`}>
-                    {message.department}
-                  </span>
-                </div>
-                <span className="text-xs text-slate-400">
-                  {formatTime(message.timestamp)}
-                </span>
-              </div>
-              <p className={`text-sm break-words ${
-                isCurrentUser ? "text-blue-800" : "text-slate-600"
-              }`}>
-                {message.message_text}
-              </p>
-            </div>
-          );
-        })
-      )}
+    <div ref={box} role="log" aria-label="Messages" tabIndex={0} className="max-h-[60vh] space-y-3 overflow-y-auto rounded-lg p-1">
+      {messages.length === 0 && <Empty>No messages yet. Write the first one below.</Empty>}
+      {messages.map((message, index) => {
+        const mine = message.sender_username === currentUsername;
+        return (
+          <div key={message.id ?? index} className={`rounded-lg p-3 ${mine ? "ml-8 bg-brand-soft" : "mr-8 bg-slate-100"}`}>
+            <p className="flex flex-wrap justify-between gap-x-4 text-sm">
+              <span className="font-semibold">{mine ? "You" : message.sender_username}<span className="font-normal text-ink-muted"> · {message.department}</span></span>
+              <span className="text-ink-muted">{formatTime(message.timestamp)}</span>
+            </p>
+            <p className="mt-1 break-words">{message.message_text}</p>
+          </div>
+        );
+      })}
     </div>
   );
 };

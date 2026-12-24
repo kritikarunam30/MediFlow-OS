@@ -2,44 +2,40 @@ import { useState } from "react";
 
 import { errorMessage, getAdminQueue, markQueueEntryDone } from "../../api/index.js";
 import LoadState from "../../components/LoadState.jsx";
-import Navbar from "../../components/Navbar.jsx";
+import PageHeader from "../../components/PageHeader.jsx";
 import QueueTable from "../../components/QueueTable.jsx";
+import { Alert, Card } from "../../components/ui.jsx";
 import useLoad from "../../hooks/useLoad.js";
 
 const QueueManager = () => {
   const { data, error, loading, reload } = useLoad(getAdminQueue);
   const [busyId, setBusyId] = useState(null);
-  const [actionError, setActionError] = useState(null);
+  const [result, setResult] = useState(null); // { tone, text }
 
-  const handleMarkDone = async (id) => {
-    setBusyId(id);
-    setActionError(null);
+  const handleMarkDone = async (row) => {
+    setBusyId(row.id);
     try {
-      await markQueueEntryDone(id);
+      await markQueueEntryDone(row.id);
       await reload();
+      setResult({ tone: "success", text: `${row.name} (${row.token}) is marked as done.` });
     } catch (err) {
-      setActionError(errorMessage(err));
+      setResult({ tone: "error", text: errorMessage(err) });
     } finally {
       setBusyId(null);
     }
   };
 
+  const queue = data?.queue ?? [];
+
   return (
-    <div className="space-y-8">
-      <Navbar title="Queue Manager" subtitle="Token Queue" />
-      {actionError && (
-        <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{actionError}</p>
-      )}
-      <LoadState
-        loading={loading}
-        error={error}
-        onRetry={reload}
-        hasData={!!data}
-        empty={data?.queue.length === 0}
-        emptyText="Nobody is waiting."
-      >
-        <QueueTable rows={data?.queue ?? []} onMarkDone={handleMarkDone} busyId={busyId} />
-      </LoadState>
+    <div className="space-y-6">
+      <PageHeader title="Queue" subtitle={data && `${queue.length} ${queue.length === 1 ? "person" : "people"} waiting`} />
+      {result && <Alert key={result.text} tone={result.tone} focus>{result.text}</Alert>}
+      <Card className="!py-2">
+        <LoadState loading={loading} error={error} onRetry={reload} hasData={!!data} empty={!!data && queue.length === 0} emptyText="Nobody is waiting.">
+          <QueueTable rows={queue} onMarkDone={handleMarkDone} busyId={busyId} />
+        </LoadState>
+      </Card>
     </div>
   );
 };

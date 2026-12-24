@@ -2,76 +2,50 @@ import { useMemo, useState } from "react";
 
 import { getMedicineInventory } from "../../api/index.js";
 import LoadState from "../../components/LoadState.jsx";
+import PageHeader from "../../components/PageHeader.jsx";
 import SampleNotice from "../../components/SampleNotice.jsx";
+import { Badge, Card, Field, fieldClass } from "../../components/ui.jsx";
+import { showDates } from "../../dates.js";
 import useLoad from "../../hooks/useLoad.js";
-import Navbar from "../../components/Navbar.jsx";
 
 const MedicineInventory = () => {
   const [search, setSearch] = useState("");
-
   const { data, error, loading, reload } = useLoad(getMedicineInventory);
 
-  const filteredInventory = useMemo(() => {
-    const inventory = data?.inventory ?? [];
+  const items = useMemo(() => {
     const term = search.trim().toLowerCase();
-    if (!term) return inventory;
-    return inventory.filter((item) => item.name.toLowerCase().includes(term));
+    return (data?.inventory ?? []).filter((item) => item.name.toLowerCase().includes(term));
   }, [data, search]);
 
   return (
-    <div className="space-y-8">
-      <Navbar title="Medicine Inventory" subtitle="Pharmacy overview" />
-
+    <div className="space-y-6">
+      <PageHeader title="Medicine Inventory" />
       <SampleNotice>A fixed sample list. Stock levels are not connected to a real pharmacy.</SampleNotice>
-
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="relative w-full max-w-md">
-          <input
-            className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm"
-            placeholder="Search medicines"
-            aria-label="Search medicines"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-          />
+      <Card>
+        <Field label="Search medicines" className="max-w-md">
+          <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} className={fieldClass} />
+        </Field>
+        <div className="mt-4">
+          <LoadState loading={loading} error={error} onRetry={reload} hasData={!!data} empty={!!data && items.length === 0} emptyText="No medicines match your search.">
+            <ul className="divide-y divide-line">
+              {items.map((item) => (
+                <li key={item.id} className="grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1 py-3 md:grid-cols-[2fr_2fr_2fr_auto]">
+                  <p>
+                    <span className="font-semibold">{item.name}</span>
+                    <span className="block text-sm text-ink-muted">{item.category}</span>
+                  </p>
+                  <p className="col-span-2 row-start-2 text-sm md:col-span-1 md:row-start-auto">
+                    <span className="font-semibold">{item.stock} {item.unit}</span>
+                    <span className="block text-ink-muted">Reorder at {item.reorder_level}</span>
+                  </p>
+                  <p className="col-span-2 row-start-3 text-sm text-ink-muted md:col-span-1 md:row-start-auto">Expires {showDates(item.expiry_date)}</p>
+                  <p><Badge tone={item.status === "In stock" ? "success" : "warning"}>{item.status}</Badge></p>
+                </li>
+              ))}
+            </ul>
+          </LoadState>
         </div>
-      </div>
-
-      <LoadState loading={loading} error={error} onRetry={reload} hasData={!!data}>
-      <div className="rounded-2xl bg-white border border-slate-200 p-6">
-        <div className="grid grid-cols-1 gap-4">
-          {filteredInventory.map((item) => (
-            <div key={item.id} className="rounded-xl border border-slate-200 p-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <p className="text-sm font-semibold text-slate-900">{item.name}</p>
-                  <p className="text-xs text-slate-500 mt-1">{item.category}</p>
-                </div>
-                <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
-                  {item.status}
-                </span>
-              </div>
-              <div className="mt-3 grid grid-cols-2 gap-2 text-xs text-slate-500 sm:grid-cols-4">
-                <div>
-                  <p className="font-semibold text-slate-600">Stock</p>
-                  <p>{item.stock} {item.unit}</p>
-                </div>
-                <div>
-                  <p className="font-semibold text-slate-600">Reorder level</p>
-                  <p>{item.reorder_level} {item.unit}</p>
-                </div>
-                <div>
-                  <p className="font-semibold text-slate-600">Expiry</p>
-                  <p>{item.expiry_date}</p>
-                </div>
-              </div>
-            </div>
-          ))}
-          {filteredInventory.length === 0 && (
-            <p className="text-sm text-slate-500">No medicines match your search.</p>
-          )}
-        </div>
-      </div>
-      </LoadState>
+      </Card>
     </div>
   );
 };

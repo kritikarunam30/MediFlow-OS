@@ -1,7 +1,8 @@
 import { useContext, useEffect, useState } from "react";
 
 import PatientFields, { emptyPatient } from "../../components/PatientFields.jsx";
-import Navbar from "../../components/Navbar.jsx";
+import PageHeader from "../../components/PageHeader.jsx";
+import { Alert, Button, Card, Choice, Field, fieldClass } from "../../components/ui.jsx";
 import { AppContext } from "../../context/AppContext.jsx";
 import { createAdminDoctor, createAdminPatient, errorMessage, getAdminDepartments } from "../../api/index.js";
 
@@ -13,6 +14,15 @@ const emptyDoctor = {
   specialization: "",
   is_available: true,
 };
+
+/** The button, with what happened right above it instead of at the top of a long form. */
+const Submit = ({ loading, error, message, children }) => (
+  <div className="space-y-4 md:col-span-2">
+    {error && <Alert tone="error">{error}</Alert>}
+    {message && <Alert tone="success">{message}</Alert>}
+    <Button type="submit" disabled={loading} className="w-full sm:w-auto">{loading ? "Saving…" : children}</Button>
+  </div>
+);
 
 const CreateAccount = () => {
   const { isDemoSession } = useContext(AppContext);
@@ -86,155 +96,57 @@ const CreateAccount = () => {
   };
 
   return (
-    <div className="space-y-8">
-      <Navbar title="Create Account" subtitle="Admin-only account creation" />
+    <div className="space-y-6">
+      <PageHeader title="Create Account" subtitle="Only Administration can add patients and doctors." />
 
       {isDemoSession && (
-        <p className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          Creating accounts is turned off in the demo. The forms are shown so you can see how they work.
-        </p>
-      )}
-      {error && (
-        <div className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-600">
-          {error}
-        </div>
-      )}
-      {message && (
-        <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-700">
-          {message}
-        </div>
+        <Alert tone="warning">Creating accounts is turned off in the demo. The forms are shown so you can see how they work.</Alert>
       )}
 
-      <div className="rounded-2xl bg-white border border-slate-200 p-6">
-        <div className="flex flex-wrap gap-3">
-          <button
-            type="button"
-            onClick={() => setActiveTab("patient")}
-            className={`rounded-full px-4 py-2 text-sm font-semibold transition ${
-              activeTab === "patient"
-                ? "bg-blue-600 text-white"
-                : "border border-slate-200 text-slate-600"
-            }`}
-          >
-            Create Patient
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab("doctor")}
-            className={`rounded-full px-4 py-2 text-sm font-semibold transition ${
-              activeTab === "doctor"
-                ? "bg-blue-600 text-white"
-                : "border border-slate-200 text-slate-600"
-            }`}
-          >
-            Create Doctor
-          </button>
-        </div>
+      <Card>
+        <Choice label="Type of account" value={activeTab} onChange={setActiveTab}
+          options={[{ id: "patient", label: "Patient" }, { id: "doctor", label: "Doctor" }]} />
 
-        <fieldset disabled={isDemoSession} className="min-w-0 disabled:opacity-60">
-        {activeTab === "patient" ? (
-          <form onSubmit={submitPatient} className="mt-6 grid gap-4 md:grid-cols-2">
-            <PatientFields
-              form={patientForm}
-              onChange={handlePatientChange}
-              labelClass="text-sm font-semibold text-slate-600"
-              inputClass="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-            />
-            <div className="md:col-span-2 flex justify-end">
-              <button
-                type="submit"
-                disabled={loading}
-                className="rounded-full bg-blue-600 px-6 py-2 text-sm font-semibold text-white disabled:opacity-50"
-              >
-                {loading ? "Saving..." : "Create patient"}
-              </button>
-            </div>
-          </form>
-        ) : (
-          <form onSubmit={submitDoctor} className="mt-6 grid gap-4 md:grid-cols-2">
-            <label className="text-sm font-semibold text-slate-600">
-              Full name
-              <input
-                name="name"
-                value={doctorForm.name}
-                onChange={handleDoctorChange}
-                className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                required
-              />
-            </label>
-            <label className="text-sm font-semibold text-slate-600">
-              Username
-              <input
-                name="username"
-                value={doctorForm.username}
-                onChange={handleDoctorChange}
-                className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                minLength={3}
-                autoCapitalize="none"
-                required
-              />
-            </label>
-            <label className="text-sm font-semibold text-slate-600">
-              Password (8 or more characters)
-              <input
-                name="password"
-                value={doctorForm.password}
-                onChange={handleDoctorChange}
-                className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                type="password"
-                minLength={8}
-                autoComplete="new-password"
-                required
-              />
-            </label>
-            <label className="text-sm font-semibold text-slate-600">
-              Department
-              <select
-                name="department_id"
-                value={doctorForm.department_id}
-                onChange={handleDoctorChange}
-                className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                required
-              >
-                <option value="">Select department</option>
-                {departments.map((dept) => (
-                  <option key={dept.id} value={dept.id}>
-                    {dept.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="text-sm font-semibold text-slate-600">
-              Specialization
-              <input
-                name="specialization"
-                value={doctorForm.specialization}
-                onChange={handleDoctorChange}
-                className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-              />
-            </label>
-            <label className="text-sm font-semibold text-slate-600 flex items-center gap-2">
-              <input
-                type="checkbox"
-                name="is_available"
-                checked={doctorForm.is_available}
-                onChange={handleDoctorChange}
-              />
-              Available for appointments
-            </label>
-            <div className="md:col-span-2 flex justify-end">
-              <button
-                type="submit"
-                disabled={loading}
-                className="rounded-full bg-blue-600 px-6 py-2 text-sm font-semibold text-white disabled:opacity-50"
-              >
-                {loading ? "Saving..." : "Create doctor"}
-              </button>
-            </div>
-          </form>
-        )}
+        <fieldset disabled={isDemoSession} className="mt-6 min-w-0">
+          {activeTab === "patient" ? (
+            <form onSubmit={submitPatient} className="grid gap-4 md:grid-cols-2">
+              <PatientFields form={patientForm} onChange={handlePatientChange} />
+              <Submit loading={loading} error={error} message={message}>Create patient</Submit>
+            </form>
+          ) : (
+            <form onSubmit={submitDoctor} className="grid gap-4 md:grid-cols-2">
+              <p className="text-sm text-ink-muted md:col-span-2">Fields marked * are needed.</p>
+              <Field label="Full name *">
+                <input name="name" value={doctorForm.name} onChange={handleDoctorChange} className={fieldClass} required />
+              </Field>
+              <Field label="Username *">
+                <input name="username" value={doctorForm.username} onChange={handleDoctorChange} className={fieldClass}
+                  minLength={3} autoComplete="off" autoCapitalize="none" required />
+              </Field>
+              <Field label="Password (8 or more characters) *">
+                <input name="password" type="password" value={doctorForm.password} onChange={handleDoctorChange} className={fieldClass}
+                  minLength={8} autoComplete="new-password" required />
+              </Field>
+              <Field label="Department *">
+                <select name="department_id" value={doctorForm.department_id} onChange={handleDoctorChange} className={fieldClass} required>
+                  <option value="">Choose a department</option>
+                  {departments.map((dept) => (
+                    <option key={dept.id} value={dept.id}>{dept.name}</option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Specialization">
+                <input name="specialization" value={doctorForm.specialization} onChange={handleDoctorChange} className={fieldClass} />
+              </Field>
+              <label className="flex min-h-11 items-center gap-3 self-end text-sm font-semibold">
+                <input type="checkbox" name="is_available" checked={doctorForm.is_available} onChange={handleDoctorChange} className="h-5 w-5 accent-brand" />
+                Available for appointments
+              </label>
+              <Submit loading={loading} error={error} message={message}>Create doctor</Submit>
+            </form>
+          )}
         </fieldset>
-      </div>
+      </Card>
     </div>
   );
 };

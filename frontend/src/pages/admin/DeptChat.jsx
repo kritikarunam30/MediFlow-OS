@@ -1,7 +1,8 @@
 import { useState, useEffect, useContext } from "react";
 
 import ChatPanel from "../../components/ChatPanel.jsx";
-import Navbar from "../../components/Navbar.jsx";
+import PageHeader from "../../components/PageHeader.jsx";
+import { Alert, Button, Card, fieldClass } from "../../components/ui.jsx";
 import { AppContext } from "../../context/AppContext.jsx";
 import { errorMessage, getAllChat, sendChatMessage } from "../../api/index.js";
 
@@ -33,7 +34,8 @@ const DeptChat = () => {
     }
   };
 
-  const handleSend = async () => {
+  const handleSend = async (event) => {
+    event.preventDefault();
     if (!draft.trim() || !selectedAdmin) return;
     
     setIsLoading(true);
@@ -49,54 +51,24 @@ const DeptChat = () => {
     }
   };
 
-  const handleKeyPress = (e) => {
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      handleSend();
-    }
-  };
-
   return (
-    <div className="space-y-8">
-      <Navbar title="Department Chat" subtitle="Inter-Department Communication" />
-
-      <div className="bg-white border border-slate-200 rounded-2xl p-5 flex flex-col gap-4 max-w-5xl mx-auto">
-        <div className="border-b border-slate-200 pb-3">
-          <h2 className="text-lg font-semibold text-slate-900">All Departments Chat</h2>
-          <p className="text-sm text-slate-500 mt-1">
-            Messages from Pharmacy, Radiology, General Ward, and Administration
-          </p>
-        </div>
-        
-        {error && (
-          <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>
-        )}
+    <div className="space-y-6">
+      <PageHeader title="Department Chat" subtitle="Everyone in Pharmacy, Radiology, General Ward and Administration reads this." />
+      <Card>
+        {error && <Alert tone="error" className="mb-4">{error}</Alert>}
         {loaded ? (
           <ChatPanel messages={messages} currentUsername={selectedAdmin?.username} />
         ) : (
-          <p role="status" className="py-12 text-center text-sm text-slate-500">Loading…</p>
+          <p role="status" className="py-8 text-sm text-ink-muted">Loading…</p>
         )}
-        
-        <div className="flex gap-3 pt-3 border-t border-slate-200">
-          <input
-            className="flex-1 min-w-0 border border-slate-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-            onKeyDown={handleKeyPress}
-            aria-label="Message"
-            maxLength={2000}
-            placeholder="Type your message..."
-            disabled={isLoading}
-          />
-          <button
-            className="px-4 sm:px-6 py-2.5 rounded-xl bg-blue-600 text-white text-sm font-semibold disabled:opacity-50 hover:bg-blue-700 transition"
-            onClick={handleSend}
-            disabled={isLoading || !draft.trim()}
-          >
-            {isLoading ? "Sending..." : "Send"}
-          </button>
-        </div>
-      </div>
+        <form onSubmit={handleSend} className="mt-4 flex items-end gap-3 border-t border-line pt-4">
+          <label className="min-w-0 flex-1 text-sm font-semibold">
+            Message
+            <input value={draft} onChange={(event) => setDraft(event.target.value)} maxLength={2000} autoComplete="off" className={fieldClass} />
+          </label>
+          <Button type="submit" disabled={isLoading || !draft.trim()}>{isLoading ? "Sending…" : "Send"}</Button>
+        </form>
+      </Card>
     </div>
   );
 };
