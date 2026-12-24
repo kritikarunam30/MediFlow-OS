@@ -32,7 +32,7 @@ const Department = ({ id, sign, colour, passing = [], title, text, points, child
   <section id={id} aria-labelledby={`${id}-title`} className="relative pb-16 lg:pb-28">
     {passing.map((line) => <span key={line} aria-hidden="true" data-line={line} className="run" />)}
     <span aria-hidden="true" data-line={id} className="exit" />
-    <div className="grid max-w-[100rem] gap-10 pl-[calc(var(--edge)+var(--turn))] pr-5 pt-[37px] lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-16 lg:pr-14 lg:pt-[62px]">
+    <div className="grid gap-10 pl-[calc(var(--edge)+var(--turn))] pr-[var(--edge)] pt-[37px] lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-16 lg:pt-[62px]">
       <div>
         <p className={`inline-block rounded-r-lg px-4 pb-1.5 pt-2.5 font-sign text-lg font-extrabold leading-none lg:px-6 lg:pb-3.5 lg:pt-[1.15rem] lg:text-2xl lg:leading-none ${colour}`}>{sign}</p>
         <h2 id={`${id}-title`} className={`mt-7 text-[2rem] leading-[1.05] lg:mt-10 lg:text-5xl lg:leading-[1.02] ${DISPLAY}`}>{title}</h2>
@@ -101,7 +101,7 @@ const Home = () => {
 
   return (
     <div className="lines overflow-x-clip bg-floor text-navy">
-      <header className="flex items-center justify-between gap-6 px-5 py-4 lg:px-14 lg:py-6">
+      <header className="flex items-center justify-between gap-6 px-[var(--edge)] py-4 lg:py-6">
         <Logo className="lg:!text-2xl" />
         <nav aria-label="Main" className="flex items-center gap-8 font-medium">
           <a href="#patient" className="hidden hover:underline lg:inline">Patients</a>
@@ -115,8 +115,8 @@ const Home = () => {
       <main id="content" tabIndex={-1}>
         <div className="relative pb-40 lg:pb-11">
           {["admin", "doctor", "patient"].map((line) => <span key={line} aria-hidden="true" data-line={line} className="bend" />)}
-          <div className="grid gap-10 pl-5 pt-6 lg:grid-cols-[minmax(0,1fr)_min(48vw,46rem)] lg:gap-12 lg:pl-14 lg:pt-10">
-            <div className="pr-5 lg:pb-28 lg:pr-0">
+          <div className="grid gap-10 px-[var(--edge)] pt-6 lg:grid-cols-[minmax(0,1fr)_min(48vw,46rem)] lg:gap-12 lg:pt-10">
+            <div className="lg:pb-28">
               <h1 ref={heading} tabIndex={-1} className={`text-[clamp(2.75rem,6.1vw,6rem)] leading-[0.98] ${DISPLAY}`}>{TITLE}</h1>
               <p className="mt-6 max-w-xl text-lg text-ink-muted lg:mt-8 lg:text-xl">
                 Patients book their own visits, doctors ask the record a question, and administration sees who is
@@ -125,10 +125,10 @@ const Home = () => {
               <Actions className="mt-8" />
             </div>
             {/* The lines come out from under this picture, so it has to reach below them. */}
-            <picture className="relative z-10 mr-5 lg:mr-0 lg:self-end">
+            <picture className="relative z-10 lg:self-end">
               <source media="(max-width: 639px)" srcSet={answer} width="720" height="727" />
               <img src={record} width="1400" height="1311" alt="A doctor asks what changed since the last visit, and the answer links to the test results and the note it came from"
-                className={`${SHOT} w-full lg:rounded-r-none lg:border-r-0`} />
+                className={`${SHOT} w-full`} />
             </picture>
           </div>
         </div>
@@ -137,7 +137,7 @@ const Home = () => {
           title="Book a visit without a phone call"
           text="Choose a doctor, see the free times and pick one. The database itself refuses a second booking for the same time."
           points={["Move or cancel a visit", "See current medicines and prescriptions", "Print a health report"]}>
-          <div className="flex justify-center gap-4 lg:gap-8">
+          <div className="flex justify-center gap-4 lg:justify-end lg:gap-8">
             <img src={phoneVisits} width="600" height="1200" loading="lazy" alt="A patient's phone with today's visit and the medicines they take" className={`${SHOT} w-[47%] max-w-[17rem] self-start !rounded-[1.4rem]`} />
             <img src={phoneBook} width="600" height="1200" loading="lazy" alt="Choosing a doctor, a date and a free time on a phone" className={`${SHOT} mt-10 w-[47%] max-w-[17rem] self-start !rounded-[1.4rem] lg:mt-20`} />
           </div>
@@ -161,7 +161,7 @@ const Home = () => {
           </figure>
         </Department>
 
-        <section id="ai" aria-labelledby="ai-title" className="on-navy bg-navy px-5 py-20 text-navy-text lg:px-14 lg:py-32">
+        <section id="ai" aria-labelledby="ai-title" className="on-navy bg-navy px-[var(--edge)] py-20 text-navy-text lg:py-32">
           <div className="lg:grid lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:items-end lg:gap-16">
             <h2 id="ai-title" className={`text-[2.6rem] leading-none text-white lg:text-7xl ${DISPLAY}`}>Every answer shows where it came from</h2>
             <p className="mt-6 max-w-prose lg:mt-0 lg:text-lg">
@@ -176,13 +176,13 @@ const Home = () => {
           </p>
         </section>
 
-        <section aria-labelledby="end-title" className="flex flex-wrap items-end justify-between gap-8 px-5 py-20 lg:px-14 lg:py-28">
+        <section aria-labelledby="end-title" className="flex flex-wrap items-end justify-between gap-8 px-[var(--edge)] py-20 lg:py-28">
           <h2 id="end-title" className={`max-w-[11em] text-[2.6rem] leading-none lg:text-7xl ${DISPLAY}`}>Three workspaces, one sign-in</h2>
           <Actions />
         </section>
       </main>
 
-      <footer className="flex flex-wrap justify-between gap-x-10 gap-y-3 border-t border-navy/15 px-5 py-7 text-sm text-ink-muted lg:px-14">
+      <footer className="flex flex-wrap justify-between gap-x-10 gap-y-3 border-t border-navy/15 px-[var(--edge)] py-7 text-sm text-ink-muted">
         <p>MediFlow OS is a portfolio project. Every person and record in it is fictional.</p>
         <a href={REPOSITORY} className="underline underline-offset-4 hover:text-navy">Source code on GitHub</a>
       </footer>

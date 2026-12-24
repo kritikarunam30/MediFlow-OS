@@ -5,7 +5,7 @@
 .lines {
   --line: 12px;
   --step: 20px;
-  --edge: 56px;
+  --edge: max(56px, (100vw - 100rem) / 2); /* the page margin, the same left and right */
   --turn: 84px; /* from the edge to the signs */
 }
 
@@ -31,10 +31,10 @@
   border-color: theme("colors.route.admin");
 }
 
-/* From the right edge, under the picture, and down. The outer line starts higher and turns wider. */
+/* From under the picture and down. The outer line starts higher and turns wider. */
 .lines .bend {
   left: var(--x);
-  right: 0;
+  right: calc(var(--edge) + 32px); /* hidden by the picture, so the margin stays empty */
   bottom: 0;
   height: calc(118px + var(--edge) - var(--x));
   border-top-width: var(--line);
@@ -68,6 +68,7 @@
   }
 
   .lines .bend {
+    right: 0; /* here the lines run below the picture */
     height: calc(92px + var(--edge) - var(--x));
     border-top-left-radius: calc(52px + var(--edge) - var(--x));
   }
