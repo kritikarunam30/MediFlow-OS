@@ -3,7 +3,6 @@ from types import SimpleNamespace
 import pytest
 
 from config import config
-from services import speech_to_text_service
 from services.speech_to_text_service import SpeechToTextService
 
 
@@ -27,7 +26,7 @@ def test_recording_is_sent_as_webm_with_a_timeout(monkeypatch):
         return SimpleNamespace(audio=SimpleNamespace(transcriptions=SimpleNamespace(create=create)))
 
     monkeypatch.setattr(config, "groq_api_key", "fake")
-    monkeypatch.setattr(speech_to_text_service, "OpenAI", client)
+    monkeypatch.setattr("openai.OpenAI", client)
     assert SpeechToTextService().transcribe_recording(b"audio") == "a dry cough"
     assert sent == {"model": "whisper-large-v3", "name": "audio.webm", "audio": b"audio"}
     assert "groq.com" in options["base_url"] and options["timeout"] <= 30

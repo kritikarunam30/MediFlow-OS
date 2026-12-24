@@ -173,8 +173,8 @@ def test_a_short_google_outage_is_retried_once(monkeypatch):
     try:
         monkeypatch.setattr(config, "gemini_api_keys", [])
         service = Gemini()
-        monkeypatch.setattr(gemini, "HTTP_OPTIONS", gemini.HTTP_OPTIONS.model_copy(
-            update={"base_url": f"http://127.0.0.1:{server.server_port}"}))
+        monkeypatch.setattr(gemini, "HTTP_OPTIONS", {
+            **gemini.HTTP_OPTIONS, "base_url": f"http://127.0.0.1:{server.server_port}"})
         service._clients = [genai.Client(api_key="fake")]
         assert service.generate_json("hello")[0] == {"ok": 1} and len(seen) == 2
     finally:

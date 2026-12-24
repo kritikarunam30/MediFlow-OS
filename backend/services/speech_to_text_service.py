@@ -4,8 +4,6 @@ import io
 import logging
 import threading
 
-from openai import OpenAI
-
 from config import config
 
 logger = logging.getLogger(__name__)
@@ -17,6 +15,8 @@ TIMEOUT_SECONDS = 30
 
 class SpeechToTextService:
     def __init__(self):
+        from openai import OpenAI  # slow to load, so not at start-up
+
         if config.grok_api_key:
             key, url = config.grok_api_key, "https://api.x.ai/v1"
         elif config.groq_api_key:

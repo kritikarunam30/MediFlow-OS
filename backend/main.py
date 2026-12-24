@@ -1,4 +1,5 @@
 import logging
+from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -8,10 +9,19 @@ from sqlalchemy.orm import Session
 from config import config
 from database.connection import get_db
 from routers import admin, auth, demo, doctor, patient, websocket_scribe
+from services import warm_up
 
 logging.basicConfig(level=logging.INFO)
 
-app = FastAPI(title="MediFlow OS API", version="0.2.0")
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    if config.is_production:
+        warm_up.start()
+    yield
+
+
+app = FastAPI(title="MediFlow OS API", version="0.2.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -36,6 +46,13 @@ if config.whatsapp_enabled:
 @app.get("/")
 def read_root():
     return {"status": "MediFlow OS API running"}
+
+
+@app.get("/live")
+def liveness_check():
+    """For the host, which asks every few seconds. It leaves the database out, so that a
+    database that sleeps when unused can sleep, and an outage there does not restart us."""
+    return {"status": "running"}
 
 
 @app.get("/health")

@@ -1,13 +1,47 @@
 import os
 import subprocess
 import sys
+from datetime import date, timedelta
 
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.orm import Session
+
+import clock
+from config import config
+from services import warm_up
 from services.predictive_emergency_service import PredictiveEmergencyService as Risk
 from tests.conftest import BACKEND
 
 
-def test_health_checks_the_database(anonymous):
+def test_health_checks_the_database_and_live_does_not(anonymous, monkeypatch):
     assert anonymous.get("/health").json() == {"status": "healthy"}
+
+    def down(*_args, **_kwargs):
+        raise OperationalError("SELECT 1", {}, Exception("connection refused"))
+
+    monkeypatch.setattr(Session, "execute", down)
+    broken = anonymous.get("/health")
+    assert broken.status_code == 503 and broken.json() == {"detail": "Database unavailable"}
+    assert anonymous.get("/live").json() == {"status": "running"}
+
+
+def test_the_server_starts_without_the_slow_libraries():
+    """On a tenth of a processor core each of these adds many seconds to waking up."""
+    code = "import sys, main; print([m for m in ('google.genai', 'openai', 'prophet', 'pandas') if m in sys.modules])"
+    r = subprocess.run([sys.executable, "-c", code], cwd=BACKEND, capture_output=True, text=True)
+    assert r.stdout.strip() == "[]", r.stderr
+
+
+def test_warm_up_loads_the_forecast_and_survives_a_broken_provider(monkeypatch):
+    def broken():
+        raise RuntimeError("bad key")
+
+    loaded = []
+    monkeypatch.setattr(config, "gemini_api_keys", ["fake"])
+    monkeypatch.setattr(warm_up, "get_gemini", broken)
+    monkeypatch.setattr(warm_up, "_forecast", lambda: loaded.append("forecast"))
+    warm_up._load()
+    assert loaded == ["forecast"]
 
 
 def test_marking_the_queue_done_is_saved(sign_in):
@@ -25,6 +59,24 @@ def test_surge_forecast_is_labelled_synthetic_and_bounded(sign_in):
     assert len(r["predicted"]) == 14
     assert r["model_info"]["synthetic_data"] is True
     assert admin.post("/api/admin/surge-forecast/custom", json={"days": 100_000}).status_code == 422
+
+
+def test_the_forecast_starts_tomorrow_even_when_the_server_stays_up(sign_in, monkeypatch):
+    admin = sign_in("admin.main")
+    for days_later in (0, 3):
+        today = clock.today() + timedelta(days=days_later)
+        with monkeypatch.context() as patch:
+            patch.setattr(clock, "today", lambda day=today: day)
+            r = admin.post("/api/admin/surge-forecast/custom", json={"days": 2}).json()
+        assert r["dates"] == [str(today + timedelta(days=1)), str(today + timedelta(days=2))]
+
+
+def test_the_flu_days_reach_the_forecast_model(monkeypatch):
+    from ml import surge_model
+
+    monkeypatch.setattr(clock, "today", lambda: date(2026, 2, 1))  # a winter history has flu days
+    expected = surge_model.generate_flu_spike_events()["flu_spike"].sum()
+    assert expected > 0 and surge_model.SurgeForecaster().training_data["flu_spike"].sum() == expected
 
 
 def test_risk_score_follows_its_rules():
