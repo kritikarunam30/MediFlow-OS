@@ -1,3 +1,4 @@
+import logging
 import threading
 
 import pandas as pd
@@ -8,6 +9,8 @@ from prophet import Prophet
 import clock
 from ml.training_data import generate_training_data, generate_flu_spike_events
 
+
+logger = logging.getLogger(__name__)
 
 # Module-level singleton to cache the trained model
 _forecaster = None
@@ -22,8 +25,6 @@ class SurgeForecaster:
     
     def __init__(self):
         """Initialize and train the Prophet model on synthetic data."""
-        print("Initializing SurgeForecaster with Prophet...")
-        
         # Generate synthetic training data
         self.training_data = generate_training_data()
         
@@ -55,17 +56,13 @@ class SurgeForecaster:
             self.model.add_regressor('flu_spike')
         
         # Suppress Prophet's verbose output
-        import logging
         logging.getLogger('prophet').setLevel(logging.WARNING)
         logging.getLogger('cmdstanpy').setLevel(logging.WARNING)
         
         # Train the model
-        print(f"Training Prophet model on {len(self.training_data)} days of data...")
         self.model.fit(self.training_data)
         
         self.last_trained = str(clock.today())
-        print(f"Prophet model trained successfully on {len(self.training_data)} days of data")
-        print(f"Training date range: {self.training_data['ds'].min().strftime('%Y-%m-%d')} to {self.training_data['ds'].max().strftime('%Y-%m-%d')}")
         
         # Calculate and store accuracy metrics
         self._calculate_accuracy_metrics()
@@ -82,10 +79,9 @@ class SurgeForecaster:
         # RMSE (Root Mean Squared Error)
         self.rmse = float(np.sqrt(np.mean((actual - predicted) ** 2)))
         
-        print("Model Accuracy Metrics:")
-        print(f"  MAPE: {self.mape:.2f}%")
-        print(f"  RMSE: {self.rmse:.2f} patients/day")
-    
+        logger.info("Trained the forecast on %d synthetic days: MAPE %.1f%%, RMSE %.1f patients a day",
+                    len(self.training_data), self.mape, self.rmse)
+
     def generate_forecast(self, days: int) -> dict:
         """
         Generate future forecast using trained Prophet model.
@@ -130,8 +126,6 @@ class SurgeForecaster:
             upper = future_forecast['yhat_upper'].apply(lambda x: int(round(x))).tolist()
             lower = future_forecast['yhat_lower'].apply(lambda x: max(0, int(round(x)))).tolist()
             
-            print(f"Generated {days}-day forecast (MAPE={self.mape:.1f}%, RMSE={self.rmse:.1f})")
-            
             return {
                 "dates": dates,
                 "predicted": predicted,
@@ -151,9 +145,8 @@ class SurgeForecaster:
                 }
             }
         
-        except Exception as e:
-            print(f"Error generating forecast: {e}")
-            print("Falling back to mock data for graceful degradation")
+        except Exception:
+            logger.exception("The forecast failed, so placeholder numbers are shown and labelled as such")
             
             # Fallback to simple mock data if Prophet fails
             today = clock.today()
