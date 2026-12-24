@@ -32,17 +32,6 @@ class CRUDAppointment(CRUDBase[Appointment]):
             Appointment.scheduled_time < end_dt
         ).order_by(Appointment.scheduled_time).all()
     
-    def get_by_status(self, db: Session, status: str) -> List[Appointment]:
-        """Get appointments by status"""
-        return db.query(Appointment).filter(Appointment.status == status).all()
-    
-    def get_completed_for_doctor(self, db: Session, doctor_id: int) -> List[Appointment]:
-        """Get completed appointments for a doctor"""
-        return db.query(Appointment).filter(
-            Appointment.doctor_id == doctor_id,
-            Appointment.status == "Completed"
-        ).order_by(Appointment.scheduled_time.desc()).all()
-    
     def create_appointment(
         self,
         db: Session,
@@ -71,21 +60,6 @@ class CRUDAppointment(CRUDBase[Appointment]):
         appointment = self.get(db, appointment_id)
         if appointment:
             appointment.status = status
-            appointment.updated_at = datetime.utcnow()
-            db.commit()
-            db.refresh(appointment)
-        return appointment
-    
-    def toggle_completion(self, db: Session, appointment_id: int) -> Appointment:
-        """Toggle appointment between Completed and Scheduled/In Progress status"""
-        appointment = self.get(db, appointment_id)
-        if appointment:
-            if appointment.status == "Completed":
-                # If completed, change back to Scheduled
-                appointment.status = "Scheduled"
-            else:
-                # If not completed (Scheduled, In Progress, etc.), mark as Completed
-                appointment.status = "Completed"
             appointment.updated_at = datetime.utcnow()
             db.commit()
             db.refresh(appointment)

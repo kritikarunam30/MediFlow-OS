@@ -34,10 +34,6 @@ class CRUDDoctor(CRUDBase[Doctor]):
         db.refresh(doctor)
         return doctor
     
-    def get_by_department(self, db: Session, department_id: int) -> List[Doctor]:
-        """Get all doctors in a department"""
-        return db.query(Doctor).filter(Doctor.department_id == department_id).all()
-    
     def get_available(self, db: Session) -> List[Doctor]:
         """Get all available doctors"""
         return db.query(Doctor).filter(Doctor.is_available == True).all()

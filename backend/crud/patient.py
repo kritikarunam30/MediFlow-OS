@@ -44,10 +44,6 @@ class CRUDPatient(CRUDBase[Patient]):
     def get_by_name(self, db: Session, name: str) -> Optional[Patient]:
         """Get patient by name"""
         return db.query(Patient).filter(Patient.name == name).first()
-    
-    def get_by_email(self, db: Session, email: str) -> Optional[Patient]:
-        """Get patient by email"""
-        return db.query(Patient).filter(Patient.email == email).first()
 
     def get_by_phone(self, db: Session, phone: str) -> Optional[Patient]:
         """Get patient by phone"""

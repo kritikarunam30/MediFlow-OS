@@ -36,22 +36,6 @@ class CRUDBase(Generic[ModelType]):
         """
         return db.query(self.model).filter(self.model.id == id).first()
     
-    def get_multi(
-        self, db: Session, *, skip: int = 0, limit: int = 100
-    ) -> List[ModelType]:
-        """
-        Get multiple records with pagination
-        
-        Args:
-            db: Database session
-            skip: Number of records to skip
-            limit: Maximum number of records to return
-            
-        Returns:
-            List of model instances
-        """
-        return db.query(self.model).offset(skip).limit(limit).all()
-    
     def get_all(self, db: Session) -> List[ModelType]:
         """
         Get all records

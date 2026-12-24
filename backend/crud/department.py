@@ -18,25 +18,6 @@ class CRUDDepartment(CRUDBase[Department]):
     def get_high_congestion(self, db: Session) -> List[Department]:
         """Get departments with high congestion"""
         return db.query(Department).filter(Department.congestion_level == "High").all()
-    
-    def update_patient_count(self, db: Session, dept_id: int, count: int) -> Department:
-        """Update patient count for a department"""
-        dept = self.get(db, dept_id)
-        if dept:
-            dept.current_patients = count
-            # Update congestion level based on patient count
-            if count > 20:
-                dept.congestion_level = "High"
-                dept.estimated_wait_minutes = 30
-            elif count > 10:
-                dept.congestion_level = "Moderate"
-                dept.estimated_wait_minutes = 20
-            else:
-                dept.congestion_level = "Low"
-                dept.estimated_wait_minutes = 10
-            db.commit()
-            db.refresh(dept)
-        return dept
 
 
 # Create instance
