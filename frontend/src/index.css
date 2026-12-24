@@ -28,6 +28,13 @@
     outline: none;
   }
 
+  @media (prefers-reduced-motion: no-preference) {
+    .line-in {
+      animation: line-in 0.9s cubic-bezier(0.65, 0, 0.2, 1) both;
+      transform-origin: left;
+    }
+  }
+
   @media (prefers-reduced-motion: reduce) {
     *,
     ::before,
@@ -36,5 +43,14 @@
       transition: none !important;
       scroll-behavior: auto !important;
     }
+  }
+}
+
+@keyframes line-in {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
   }
 }

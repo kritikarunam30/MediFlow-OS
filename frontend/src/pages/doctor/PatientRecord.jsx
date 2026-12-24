@@ -11,8 +11,7 @@ import { buttonClass, Card, Empty, linkClass } from "../../components/ui.jsx";
 import { showDates, showTime } from "../../dates.js";
 import useLoad from "../../hooks/useLoad.js";
 
-// The scroll margin keeps a linked item clear of the demo label at the top.
-const ITEM = "scroll-mt-24 rounded-lg px-2 py-2 target:bg-amber-100 target:ring-2 target:ring-amber-500";
+const ITEM = "scroll-mt-6 rounded-lg px-2 py-2 target:bg-amber-100 target:ring-2 target:ring-amber-500";
 
 const List = ({ title, items, empty, children }) => (
   <Card title={title}>{items.length === 0 ? <Empty>{empty}</Empty> : <ul className="-mx-2 space-y-1">{items.map(children)}</ul>}</Card>

@@ -1,9 +1,10 @@
-import { ChevronDown, LogOut, Menu, X } from "lucide-react";
+import { LogOut, Menu, X } from "lucide-react";
 import { useContext, useEffect, useRef, useState } from "react";
 import { NavLink } from "react-router-dom";
 
 import { getAdminEmergencyAlerts } from "../api/index.js";
 import { AppContext } from "../context/AppContext.jsx";
+import Logo from "./Logo.jsx";
 
 const ROLES = { admin: "Admin", doctor: "Doctor", patient: "Patient" };
 const ITEM = "flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-medium transition-colors";
@@ -28,41 +29,8 @@ const useCriticalAlerts = (role) => {
   return count;
 };
 
-/** Each role is a separate account, so switching means signing in again. */
-const SwitchRole = ({ role, onSwitch }) => {
-  const [open, setOpen] = useState(false);
-  const trigger = useRef(null);
-
-  const close = (event) => {
-    if (event.key === "Escape" && open) {
-      event.stopPropagation(); // on a phone, leave the menu around it open
-      setOpen(false);
-      trigger.current.focus();
-    }
-  };
-
-  return (
-    <div onKeyDown={close}>
-      <button ref={trigger} type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={`${ITEM} hover:bg-white/10`}>
-        <ChevronDown aria-hidden="true" className={`h-5 w-5 ${open ? "rotate-180" : ""}`} />
-        Switch role
-      </button>
-      {open && (
-        <div className="ml-8 border-l border-navy-line pl-2">
-          <p className="px-3 py-1 text-xs">You will be signed out.</p>
-          {Object.entries(ROLES).filter(([id]) => id !== role).map(([id, label]) => (
-            <button key={id} type="button" className={`${ITEM} hover:bg-white/10`} onClick={() => onSwitch(id)}>
-              Sign in as {label.toLowerCase()}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-};
-
 /** Menu and content of a signed-in user: a side bar on wide screens, a menu button on phones. */
-const AppShell = ({ items, role, onSwitch, children }) => {
+const AppShell = ({ items, role, children }) => {
   const { selectedDoctor, selectedPatient, selectedAdmin, signOut } = useContext(AppContext);
   const [open, setOpen] = useState(false);
   const menuButton = useRef(null);
@@ -77,15 +45,15 @@ const AppShell = ({ items, role, onSwitch, children }) => {
   };
 
   return (
-    <div className="min-h-[calc(100vh-var(--demo-bar))] md:flex">
+    <div className="min-h-screen md:flex">
       <aside
         aria-label="Workspace"
         onKeyDown={closeMenu}
-        className="on-navy bg-navy text-navy-text print:hidden md:sticky md:top-[var(--demo-bar)] md:flex md:h-[calc(100vh-var(--demo-bar))] md:w-60 md:shrink-0 md:flex-col md:overflow-y-auto"
+        className="on-navy bg-navy text-navy-text print:hidden md:sticky md:top-0 md:flex md:h-screen md:w-60 md:shrink-0 md:flex-col md:overflow-y-auto"
       >
         <div className="flex items-center justify-between gap-3 px-4 py-2 md:py-5">
           <div>
-            <p className="font-display text-lg font-bold text-white">MediFlow OS</p>
+            <Logo className="!text-lg text-white" />
             <p className="text-xs">{ROLES[role]} workspace</p>
           </div>
           <button ref={menuButton} type="button" aria-expanded={open} aria-controls="workspace-menu" onClick={() => setOpen(!open)}
@@ -121,7 +89,6 @@ const AppShell = ({ items, role, onSwitch, children }) => {
               <LogOut aria-hidden="true" className="h-5 w-5" />
               Sign out
             </button>
-            <SwitchRole role={role} onSwitch={onSwitch} />
           </div>
         </div>
       </aside>

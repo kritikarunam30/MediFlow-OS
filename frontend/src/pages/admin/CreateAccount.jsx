@@ -1,9 +1,8 @@
-import { useContext, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 
 import PatientFields, { emptyPatient } from "../../components/PatientFields.jsx";
 import PageHeader from "../../components/PageHeader.jsx";
 import { Alert, Button, Card, Choice, Field, fieldClass } from "../../components/ui.jsx";
-import { AppContext } from "../../context/AppContext.jsx";
 import { createAdminDoctor, createAdminPatient, errorMessage, getAdminDepartments } from "../../api/index.js";
 
 const emptyDoctor = {
@@ -25,7 +24,6 @@ const Submit = ({ loading, error, message, children }) => (
 );
 
 const CreateAccount = () => {
-  const { isDemoSession } = useContext(AppContext);
   const [activeTab, setActiveTab] = useState("patient");
   const [departments, setDepartments] = useState([]);
   const [patientForm, setPatientForm] = useState(emptyPatient);
@@ -99,15 +97,11 @@ const CreateAccount = () => {
     <div className="space-y-6">
       <PageHeader title="Create Account" subtitle="Only Administration can add patients and doctors." />
 
-      {isDemoSession && (
-        <Alert tone="warning">Creating accounts is turned off in the demo. The forms are shown so you can see how they work.</Alert>
-      )}
-
       <Card>
         <Choice label="Type of account" value={activeTab} onChange={setActiveTab}
           options={[{ id: "patient", label: "Patient" }, { id: "doctor", label: "Doctor" }]} />
 
-        <fieldset disabled={isDemoSession} className="mt-6 min-w-0">
+        <div className="mt-6">
           {activeTab === "patient" ? (
             <form onSubmit={submitPatient} className="grid gap-4 md:grid-cols-2">
               <PatientFields form={patientForm} onChange={handlePatientChange} />
@@ -145,7 +139,7 @@ const CreateAccount = () => {
               <Submit loading={loading} error={error} message={message}>Create doctor</Submit>
             </form>
           )}
-        </fieldset>
+        </div>
       </Card>
     </div>
   );

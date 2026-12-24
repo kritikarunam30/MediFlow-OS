@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import api, { errorMessage, getDemo, readSession, writeSession } from "../api/index.js";
+import api, { errorMessage, readSession, waitForServer, writeSession } from "../api/index.js";
 import App from "../App.jsx";
 import ErrorBoundary from "../components/ErrorBoundary.jsx";
 import { AppProvider } from "../context/AppContext.jsx";
@@ -12,15 +12,6 @@ import { dateKey, showDay } from "../dates.js";
 const doctorSession = { token: "t", role: "doctor", user: { id: 1, name: "Dr. Test", department: "OPD" } };
 const adminSession = (department) => ({ token: "t", role: "admin", user: { id: 1, username: "a", department } });
 const patients = [{ id: 7, name: "Asha Test", age: 40, visit_history: 1, summary: {} }];
-
-const DEMO_OFF = { enabled: false, accounts: [] };
-const DEMO_ON = {
-  enabled: true,
-  accounts: [
-    { username: "dr.test", role: "doctor", label: "Doctor", description: "Dr. Test" },
-    { username: "admin.test", role: "admin", label: "Admin", description: "Administration" },
-  ],
-};
 
 let routes; // "METHOD /path" -> data, or a function that may throw
 let sent;
@@ -33,7 +24,7 @@ beforeEach(() => {
   api.defaults.adapter = async (config) => {
     const key = `${config.method.toUpperCase()} ${config.url}`;
     sent.push({ key, auth: config.headers.Authorization, body: config.data && JSON.parse(config.data) });
-    const answer = routes[key] ?? (key === "GET /api/demo" ? DEMO_OFF : undefined);
+    const answer = routes[key] ?? (key === "GET /live" ? { status: "running" } : undefined);
     if (answer === undefined) throw httpError(404, `No mock for ${key}`);
     return { data: typeof answer === "function" ? answer() : answer, status: 200, headers: {}, config };
   };
@@ -52,12 +43,12 @@ describe("signing in", () => {
   it.each(["admin", "doctor", "patient"])("asks for a login before showing the %s area", async (role) => {
     open(`/${role}`);
     expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
-    expect(sent.map((request) => request.key)).toEqual(["GET /api/demo"]);
+    expect(sent.map((request) => request.key).filter((key) => key !== "GET /live")).toEqual([]);
   });
 
-  it("goes to the area of the account, not of the page used", async () => {
+  it("opens the area of the account", async () => {
     routes = { "POST /api/auth/login": doctorSession, "GET /api/doctor/patients": { patients } };
-    open("/patient/login");
+    open("/login");
     await userEvent.type(screen.getByLabelText("Username"), "dr.test");
     await userEvent.type(screen.getByLabelText("Password"), "password-1");
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
@@ -67,7 +58,7 @@ describe("signing in", () => {
 
   it("shows why a login failed", async () => {
     routes = { "POST /api/auth/login": () => { throw httpError(401, "Incorrect username or password"); } };
-    open("/doctor/login");
+    open("/login");
     await userEvent.type(screen.getByLabelText("Username"), "x");
     await userEvent.type(screen.getByLabelText("Password"), "y");
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
@@ -345,96 +336,96 @@ describe("follow-up", () => {
   });
 });
 
-describe("demo mode", () => {
-  it("keeps trying while a sleeping server starts, but not after a real answer", async () => {
+describe("the public pages", () => {
+  it("lead to signing in and signing up", async () => {
+    open("/");
+    expect(screen.getByRole("heading", { level: 1, name: "One system for the whole hospital visit" })).toBeInTheDocument();
+    await userEvent.click(screen.getAllByRole("link", { name: "Create a patient profile" })[0]);
+    expect(await screen.findByRole("heading", { level: 1, name: "Create a patient profile" })).toHaveFocus();
+    await userEvent.click(screen.getByRole("link", { name: "Sign in" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Sign in" })).toHaveFocus();
+  });
+
+  it("keep trying while a sleeping server starts, but not after a real answer", async () => {
     const answers = [
       () => { throw new Error("network"); },
       () => { throw httpError(502, "starting"); },
-      () => DEMO_ON,
+      () => ({ status: "running" }),
     ];
-    routes = { "GET /api/demo": () => answers.shift()() };
-    expect((await getDemo(5, 1)).data).toEqual(DEMO_ON);
+    routes = { "GET /live": () => answers.shift()() };
+    expect((await waitForServer(5, 1)).data).toEqual({ status: "running" });
 
-    routes = { "GET /api/demo": () => { throw httpError(429, "slow down"); } };
-    await expect(getDemo(5, 1)).rejects.toThrow("429");
+    routes = { "GET /live": () => { throw httpError(429, "slow down"); } };
+    await expect(waitForServer(5, 1)).rejects.toThrow("429");
     expect(sent).toHaveLength(4);
 
-    routes = { "GET /api/demo": () => { throw new Error("network"); } };
-    await expect(getDemo(0.05, 1)).rejects.toThrow("network");
+    routes = { "GET /live": () => { throw new Error("network"); } };
+    await expect(waitForServer(0.05, 1)).rejects.toThrow("network");
   });
 
-  it("labels the data as fictional and signs in with one click", async () => {
+  it("tell a new patient to wait for approval, and do not sign them in", async () => {
+    routes = { "POST /api/auth/signup": { status: "waiting" } };
+    open("/signup");
+    await userEvent.type(screen.getByLabelText("Full name *"), "Asha Test");
+    await userEvent.type(screen.getByLabelText("Username *"), "asha.test");
+    await userEvent.type(screen.getByLabelText(/^Password/), "password-1");
+    fireEvent.change(screen.getByLabelText("Date of birth *"), { target: { value: "2000-01-31" } });
+    await userEvent.click(screen.getByRole("button", { name: "Send for approval" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Your profile is waiting for approval" })).toHaveFocus();
+    expect(sent.find((r) => r.key === "POST /api/auth/signup").body).toMatchObject({ username: "asha.test", date_of_birth: "2000-01-31" });
+    expect(readSession()).toBeNull();
+    expect(screen.getByRole("link", { name: "Go to sign in" })).toHaveAttribute("href", "/login");
+  });
+});
+
+describe("approving sign-ups", () => {
+  const person = (id, name) => ({ id, name, username: `user${id}`, date_of_birth: "2000-01-31", phone: null, email: null, requested_at: "2026-12-24T03:00:00Z" });
+  const start = (more) => {
+    let waiting = [person(1, "Asha Test"), person(2, "Ravi Test")];
+    const decided = (id, message) => () => { waiting = waiting.filter((p) => p.id !== id); return { message }; };
+    writeSession(adminSession("Administration"));
     routes = {
-      "GET /api/demo": DEMO_ON,
-      "POST /api/demo/login": { ...doctorSession, demo: true },
-      "GET /api/doctor/patients": { patients },
-    };
-    open("/");
-    expect(screen.getByText("Demo: fictional data")).toBeInTheDocument();
-    await userEvent.click(await screen.findByRole("button", { name: /Open as Doctor/ }));
-    expect(await screen.findByRole("heading", { name: "Doctor Dashboard" })).toBeInTheDocument();
-    expect(sent.find((r) => r.key === "POST /api/demo/login").body).toEqual({ username: "dr.test" });
-    expect(screen.getByText("Demo: fictional data")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Reset demo data" })).toBeNull();
-  });
-
-  it("offers only the matching accounts on each sign-in page", async () => {
-    routes = { "GET /api/demo": DEMO_ON };
-    open("/doctor/login");
-    expect(await screen.findByRole("button", { name: /Open as Doctor/ })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Open as Admin/ })).toBeNull();
-  });
-
-  it("shows no demo label or buttons when the server has it turned off", async () => {
-    open("/");
-    await waitFor(() => expect(screen.queryByText("Demo: fictional data")).toBeNull());
-    expect(screen.queryByText(/Try the demo/)).toBeNull();
-  });
-
-  it("keeps the label and offers a retry when the server cannot be reached", async () => {
-    let up = false;
-    routes = { "GET /api/demo": () => { if (!up) throw new Error("network"); return DEMO_ON; } };
-    open("/");
-    expect(await screen.findByRole("alert")).toHaveTextContent("Cannot reach the server");
-    expect(screen.getByText("Demo: fictional data")).toBeInTheDocument();
-    up = true;
-    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByRole("button", { name: /Open as Doctor/ })).toBeInTheDocument();
-  });
-
-  it("resets after confirmation, keeps the admin signed in and reloads the screen", async () => {
-    writeSession({ ...adminSession("Administration"), demo: true });
-    let queue = [];
-    routes = {
-      "GET /api/demo": DEMO_ON,
       "GET /api/admin/emergency/alerts": { alerts: [] },
-      "GET /api/admin/queue": () => ({ queue }),
-      "POST /api/demo/reset": { ...adminSession("Administration"), token: "new", demo: true },
+      "GET /api/admin/signups": () => ({ signups: waiting }),
+      "POST /api/admin/signups/1/approve": decided(1, "Asha Test can sign in now"),
+      "POST /api/admin/signups/2/decline": decided(2, "The profile of Ravi Test was deleted"),
+      ...more,
     };
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
-    open("/admin/queue");
-    const button = await screen.findByRole("button", { name: "Reset demo data" });
-    await userEvent.click(button);
-    expect(sent.some((r) => r.key === "POST /api/demo/reset")).toBe(false);
+  };
 
-    confirm.mockReturnValue(true);
-    queue = [{ id: 1, name: "Restored Person", token_no: "T-001", department: "OPD", wait_time: 5, status: "Waiting" }];
-    await userEvent.click(button);
-    expect(await screen.findByText("The demo data was reset.")).toBeInTheDocument();
-    expect(await screen.findByRole("button", { name: "Mark Done" })).toBeInTheDocument();
-    expect(readSession().token).toBe("new");
+  it("approves with one press, but asks before deleting a profile", async () => {
+    start();
+    open("/admin/approvals");
+    await userEvent.click(await screen.findByRole("button", { name: "Approve Asha Test" }));
+    expect(await screen.findByText("Asha Test can sign in now.")).toHaveFocus();
+    expect(screen.queryByRole("heading", { name: "Asha Test" })).toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: "Decline Ravi Test" }));
+    expect(sent.some((r) => r.key.endsWith("/decline"))).toBe(false);
+    await userEvent.click(screen.getByRole("button", { name: "Yes, decline" }));
+    expect(await screen.findByText("The profile of Ravi Test was deleted.")).toBeInTheDocument();
+    expect(await screen.findByText("Nobody is waiting for approval.")).toBeInTheDocument();
   });
 
-  it("does not let a demo admin submit the account form", async () => {
-    writeSession({ ...adminSession("Administration"), demo: true });
-    routes = {
-      "GET /api/demo": DEMO_ON,
-      "GET /api/admin/emergency/alerts": { alerts: [] },
-      "GET /api/admin/departments": { departments: [] },
-    };
-    open("/admin/create-account");
-    expect(await screen.findByText(/turned off in the demo/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Create patient" })).toBeDisabled();
+  it("explains it when another admin was faster", async () => {
+    start({ "POST /api/admin/signups/1/approve": () => { throw httpError(409, "Another admin has already decided about this profile"); } });
+    open("/admin/approvals");
+    await userEvent.click(await screen.findByRole("button", { name: "Approve Asha Test" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Another admin has already decided");
+    expect(sent.filter((r) => r.key === "GET /api/admin/signups")).toHaveLength(2);
+  });
+
+  it("is announced on the dashboard of Administration only", async () => {
+    const stats = { patients_waiting: 0, departments_on_alert: 0, avg_wait_time_min: 0, total_patients_today: 0, signups_waiting: 2 };
+    start({ "GET /api/admin/stats": stats });
+    const { unmount } = open("/admin");
+    expect(await screen.findByRole("link", { name: "Open approvals" })).toHaveAttribute("href", "/admin/approvals");
+    unmount();
+    writeSession(adminSession("Pharmacy"));
+    open("/admin");
+    expect(await screen.findByText("Waiting in the queue")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Open approvals" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Approvals" })).toBeNull();
   });
 });
 
@@ -544,18 +535,11 @@ describe("finding your way", () => {
     expect(await screen.findByLabelText("Patient")).toHaveValue("7");
   });
 
-  it("says that switching role signs you out, and closes with Escape", async () => {
+  it("returns to the sign-in page after signing out", async () => {
     writeSession(doctorSession);
     open("/doctor");
-    const button = screen.getByRole("button", { name: "Switch role" });
-    await userEvent.click(button);
-    expect(screen.getByText("You will be signed out.")).toBeInTheDocument();
-    await userEvent.keyboard("{Escape}");
-    expect(screen.queryByText("You will be signed out.")).toBeNull();
-    expect(button).toHaveFocus();
-    await userEvent.click(button);
-    await userEvent.click(screen.getByRole("button", { name: "Sign in as patient" }));
-    expect(await screen.findByRole("heading", { name: "Patient sign in" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Sign in" })).toHaveFocus();
     expect(readSession()).toBeNull();
   });
 });

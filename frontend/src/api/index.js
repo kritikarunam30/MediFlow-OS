@@ -57,14 +57,12 @@ export const errorMessage = (error, fallback = "Something went wrong. Please try
   return fallback;
 };
 
-export const login = (username, password) => api.post("/api/auth/login", { username, password });
-
-/** The first request of every visit, so it is the one that finds the server asleep. */
-export const getDemo = async (wakeSeconds = WAKE_SECONDS, pauseMs = 3000) => {
-  const giveUpAt = Date.now() + wakeSeconds * 1000;
+/** Ask until the server answers. */
+export const waitForServer = async (seconds = WAKE_SECONDS, pauseMs = 3000) => {
+  const giveUpAt = Date.now() + seconds * 1000;
   for (;;) {
     try {
-      return await api.get("/api/demo");
+      return await api.get("/live");
     } catch (error) {
       // No answer, or one from the host instead of our server: it is still starting.
       const starting = !error.response || [502, 503, 504].includes(error.response.status);
@@ -75,9 +73,25 @@ export const getDemo = async (wakeSeconds = WAKE_SECONDS, pauseMs = 3000) => {
     }
   }
 };
-export const demoLogin = (username) => api.post("/api/demo/login", { username });
-export const resetDemo = () => api.post("/api/demo/reset");
-export const signupPatient = (payload) => api.post("/api/auth/signup", payload);
+
+let awake = null;
+/** The same, once per visit: the public pages call it early and the forms wait for it. */
+export const wakeServer = () => {
+  awake ??= waitForServer().catch((error) => {
+    awake = null; // so that sending the form again tries again
+    throw error;
+  });
+  return awake;
+};
+
+export const login = async (username, password) => {
+  await wakeServer();
+  return api.post("/api/auth/login", { username, password });
+};
+export const signupPatient = async (payload) => {
+  await wakeServer();
+  return api.post("/api/auth/signup", payload);
+};
 
 export const getAdminStats = () => api.get("/api/admin/stats");
 export const getAdminQueue = () => api.get("/api/admin/queue");
@@ -87,6 +101,9 @@ export const getAdminLiveMap = () => api.get("/api/admin/live-map");
 export const getAdminDepartments = () => api.get("/api/admin/departments");
 export const createAdminPatient = (payload) => api.post("/api/admin/patients", payload);
 export const createAdminDoctor = (payload) => api.post("/api/admin/doctors", payload);
+export const getSignups = () => api.get("/api/admin/signups");
+export const approveSignup = (accountId) => api.post(`/api/admin/signups/${accountId}/approve`);
+export const declineSignup = (accountId) => api.post(`/api/admin/signups/${accountId}/decline`);
 export const getMedicineInventory = () => api.get("/api/admin/medicine-inventory");
 export const getAdminEmergencyAlerts = () => api.get("/api/admin/emergency/alerts");
 export const getAdminEmergencyProtocols = () => api.get("/api/admin/emergency/protocols");

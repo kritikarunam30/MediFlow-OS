@@ -1,4 +1,4 @@
-import { lazy, Suspense, useContext, useState } from "react";
+import { lazy, Suspense, useContext } from "react";
 import { Navigate, Outlet, Route, Routes } from "react-router-dom";
 import {
   CalendarCheck,
@@ -11,14 +11,15 @@ import {
   Pill,
   ShieldAlert,
   Stethoscope,
+  UserCheck,
   UserPlus,
   Users,
 } from "lucide-react";
 
 import AppShell from "./components/AppShell.jsx";
-import DemoBar from "./components/DemoBar.jsx";
 import Home from "./pages/Home.jsx";
 import AdminDashboard from "./pages/admin/AdminDashboard.jsx";
+import Approvals from "./pages/admin/Approvals.jsx";
 import CreateAccount from "./pages/admin/CreateAccount.jsx";
 import MedicineInventory from "./pages/admin/MedicineInventory.jsx";
 import QueueManager from "./pages/admin/QueueManager.jsx";
@@ -33,28 +34,21 @@ import PatientDashboard from "./pages/patient/PatientDashboard.jsx";
 import BookAppointment from "./pages/patient/BookAppointment.jsx";
 import HealthReport from "./pages/patient/HealthReport.jsx";
 import Login from "./pages/Login.jsx";
-import PatientSignup from "./pages/patient/PatientSignup.jsx";
+import Signup from "./pages/Signup.jsx";
 import { AppContext } from "./context/AppContext.jsx";
 
 // The chart library is large, so only visitors to this page download it.
 const SurgePrediction = lazy(() => import("./pages/admin/SurgePrediction.jsx"));
 
 const RoleLayout = ({ items, role }) => {
-  const { activeRole, signOut } = useContext(AppContext);
-  const [signInAs, setSignInAs] = useState(role);
+  const { activeRole } = useContext(AppContext);
 
   if (activeRole !== role) {
-    return <Navigate to={activeRole ? `/${activeRole}` : `/${signInAs}/login`} replace />;
+    return <Navigate to={activeRole ? `/${activeRole}` : "/login"} replace />;
   }
 
-  // Leaving is one step: signing out first and moving on afterwards would land on this role's sign-in.
-  const switchRole = (next) => {
-    setSignInAs(next);
-    signOut();
-  };
-
   return (
-    <AppShell items={items} role={role} onSwitch={switchRole}>
+    <AppShell items={items} role={role}>
       <Suspense fallback={<p role="status" className="text-sm text-ink-muted">Loading…</p>}>
         <Outlet />
       </Suspense>
@@ -80,9 +74,8 @@ const patientItems = [
 ];
 
 const App = () => {
-  const { demo, selectedAdmin } = useContext(AppContext);
-  const [resets, setResets] = useState(0);
-  const canCreateAccounts = selectedAdmin?.department === "Administration";
+  const { selectedAdmin } = useContext(AppContext);
+  const managesAccounts = selectedAdmin?.department === "Administration";
 
   const adminItems = [
     { to: "/admin", label: "Dashboard", icon: LayoutGrid, end: true },
@@ -93,12 +86,12 @@ const App = () => {
     { to: "/admin/emergency", label: "Emergency", icon: ShieldAlert },
   ];
 
-  if (canCreateAccounts) {
-    adminItems.splice(1, 0, {
-      to: "/admin/create-account",
-      label: "Create Account",
-      icon: UserPlus,
-    });
+  if (managesAccounts) {
+    adminItems.splice(
+      1, 0,
+      { to: "/admin/approvals", label: "Approvals", icon: UserCheck },
+      { to: "/admin/create-account", label: "Create Account", icon: UserPlus },
+    );
   }
 
   if (selectedAdmin?.department === "Pharmacy") {
@@ -110,34 +103,23 @@ const App = () => {
   }
 
   return (
-    // The height of the demo label, so that full-height pages can leave room for it.
-    <div style={{ "--demo-bar": demo.data?.enabled === false ? "0rem" : "2rem" }}>
+    <>
     <a href="#content" className="sr-only z-50 rounded-lg bg-white px-4 py-3 font-semibold text-brand focus:not-sr-only focus:fixed focus:left-2 focus:top-2">
       Skip to content
     </a>
-    <DemoBar onReset={() => setResets((count) => count + 1)} />
-    {/* A new key reopens the current screen, so it loads the rebuilt data. */}
-    <Routes key={resets}>
+    <Routes>
       <Route path="/" element={<Home />} />
 
-      <Route path="/admin/login" element={<Login key="admin" role="admin" />} />
-      <Route path="/doctor/login" element={<Login key="doctor" role="doctor" />} />
-      <Route path="/patient/login" element={<Login key="patient" role="patient" />} />
-      <Route path="/patient/signup" element={<PatientSignup />} />
+      <Route path="/login" element={<Login />} />
+      <Route path="/signup" element={<Signup />} />
 
       <Route
         path="/admin"
         element={<RoleLayout items={adminItems} role="admin" />}
       >
         <Route index element={<AdminDashboard />} />
-        <Route
-          path="create-account"
-          element={
-            <DepartmentRoute department="Administration">
-              <CreateAccount />
-            </DepartmentRoute>
-          }
-        />
+        <Route path="approvals" element={<DepartmentRoute department="Administration"><Approvals /></DepartmentRoute>} />
+        <Route path="create-account" element={<DepartmentRoute department="Administration"><CreateAccount /></DepartmentRoute>} />
         <Route path="medicine-inventory" element={<DepartmentRoute department="Pharmacy"><MedicineInventory /></DepartmentRoute>} />
         <Route path="queue" element={<QueueManager />} />
         <Route path="surge" element={<SurgePrediction />} />
@@ -167,7 +149,7 @@ const App = () => {
 
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
-    </div>
+    </>
   );
 };
 

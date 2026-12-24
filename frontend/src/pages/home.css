@@ -1,0 +1,127 @@
+/*
+ * The lines on the floor. Three run together from the hero down the left side, and each one
+ * turns off at its own department. A line is a box with two borders and one round corner.
+ */
+.lines {
+  --line: 12px;
+  --step: 20px;
+  --edge: 56px;
+  --turn: 84px; /* from the edge to the signs */
+}
+
+.lines .bend,
+.lines .run,
+.lines .exit {
+  position: absolute;
+  border: 0 solid;
+}
+
+.lines [data-line="patient"] {
+  --x: calc(var(--edge) + 2 * var(--step));
+  border-color: theme("colors.route.patient");
+}
+
+.lines [data-line="doctor"] {
+  --x: calc(var(--edge) + var(--step));
+  border-color: theme("colors.route.doctor");
+}
+
+.lines [data-line="admin"] {
+  --x: var(--edge);
+  border-color: theme("colors.route.admin");
+}
+
+/* From the right edge, under the picture, and down. The outer line starts higher and turns wider. */
+.lines .bend {
+  left: var(--x);
+  right: 0;
+  bottom: 0;
+  height: calc(118px + var(--edge) - var(--x));
+  border-top-width: var(--line);
+  border-left-width: var(--line);
+  border-top-left-radius: calc(84px + var(--edge) - var(--x));
+}
+
+.lines .run {
+  left: var(--x);
+  top: 0;
+  bottom: 0;
+  border-left-width: var(--line);
+}
+
+.lines .exit {
+  left: var(--x);
+  top: 0;
+  width: calc(var(--edge) + var(--turn) - var(--x));
+  height: 96px;
+  border-left-width: var(--line);
+  border-bottom-width: var(--line);
+  border-bottom-left-radius: calc(var(--turn) / 2);
+}
+
+@media (max-width: 1023px) {
+  .lines {
+    --line: 7px;
+    --step: 12px;
+    --edge: 20px;
+    --turn: 52px;
+  }
+
+  .lines .bend {
+    height: calc(92px + var(--edge) - var(--x));
+    border-top-left-radius: calc(52px + var(--edge) - var(--x));
+  }
+
+  .lines .exit {
+    height: 62px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .lines .bend {
+    animation: line-arrive 1.1s cubic-bezier(0.65, 0, 0.2, 1) both;
+  }
+
+  /* The rest is drawn while the visitor scrolls. Browsers without this show finished lines. */
+  @supports (animation-timeline: view()) {
+    .lines .run,
+    .lines .exit {
+      animation: line-down linear both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 45%;
+    }
+
+    .proof svg {
+      animation: line-across linear both;
+      animation-timeline: view();
+      animation-range: entry 40% cover 45%;
+    }
+  }
+}
+
+@keyframes line-arrive {
+  from {
+    clip-path: inset(0 0 0 100%);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+
+@keyframes line-down {
+  from {
+    clip-path: inset(0 0 100% 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+
+@keyframes line-across {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
