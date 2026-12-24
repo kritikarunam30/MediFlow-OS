@@ -77,10 +77,11 @@ def test_a_database_outage_is_a_temporary_error(sign_in, broken):
 
 def test_the_log_has_one_line_per_request_without_the_query(sign_in, caplog):
     patient = sign_in("lakshmi")
-    caplog.clear()  # signing in is a request too
+    doctor_id = patient.get("/api/patient/doctors").json()[0]["id"]
+    caplog.clear()  # only the requests below count
     with caplog.at_level(logging.INFO, logger="requests"):
         patient.get("/live")
-        patient.get("/api/patient/available-slots", params={"doctor_id": 2, "appointment_date": "2030-01-07"})
+        patient.get("/api/patient/available-slots", params={"doctor_id": doctor_id, "appointment_date": "2030-01-07"})
     lines = [record.getMessage() for record in caplog.records if record.name == "requests"]
     assert len(lines) == 1 and lines[0].startswith("GET /api/patient/available-slots 200 ")
     assert "2030" not in lines[0]
