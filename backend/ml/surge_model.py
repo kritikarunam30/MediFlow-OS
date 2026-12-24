@@ -2,8 +2,10 @@ import threading
 
 import pandas as pd
 import numpy as np
-from datetime import datetime, timedelta
+from datetime import timedelta
 from prophet import Prophet
+
+import clock
 from ml.training_data import generate_training_data, generate_flu_spike_events
 
 
@@ -58,12 +60,10 @@ class SurgeForecaster:
         logging.getLogger('cmdstanpy').setLevel(logging.WARNING)
         
         # Train the model
-        # NOTE: In production, retrain weekly with new data to maintain accuracy
-        # Current implementation: train once on server startup
         print(f"Training Prophet model on {len(self.training_data)} days of data...")
         self.model.fit(self.training_data)
         
-        self.last_trained = datetime.now().strftime("%Y-%m-%d")
+        self.last_trained = str(clock.today())
         print(f"Prophet model trained successfully on {len(self.training_data)} days of data")
         print(f"Training date range: {self.training_data['ds'].min().strftime('%Y-%m-%d')} to {self.training_data['ds'].max().strftime('%Y-%m-%d')}")
         
@@ -156,7 +156,7 @@ class SurgeForecaster:
             print("Falling back to mock data for graceful degradation")
             
             # Fallback to simple mock data if Prophet fails
-            today = datetime.now()
+            today = clock.today()
             dates = [(today + timedelta(days=i)).strftime("%Y-%m-%d") for i in range(days)]
             predicted = [120 + int(10 * np.sin(2 * np.pi * i / 7)) for i in range(days)]
             upper = [p + 20 for p in predicted]
@@ -172,7 +172,7 @@ class SurgeForecaster:
                     "model_type": "Fallback (Mock)",
                     "synthetic_data": True,
                     "training_days": 0,
-                    "last_trained": datetime.now().strftime("%Y-%m-%d"),
+                    "last_trained": str(today),
                     "seasonality": ["none"]
                 }
             }
@@ -181,11 +181,12 @@ class SurgeForecaster:
 def get_forecaster() -> SurgeForecaster:
     """
     Get or create the singleton SurgeForecaster instance.
-    This ensures the model is trained only once on first request.
+    Trained once a day: the forecast starts the day after training, so on a server that
+    stays up an older model would "predict" days that have already passed.
     """
     global _forecaster
     with _forecaster_lock:  # two first requests must not both train the model
-        if _forecaster is None:
+        if _forecaster is None or _forecaster.last_trained != str(clock.today()):
             _forecaster = SurgeForecaster()
     return _forecaster
 
