@@ -6,7 +6,7 @@ from pathlib import Path
 from sqlalchemy import create_engine
 from sqlalchemy.orm import declarative_base, sessionmaker
 
-import config  # noqa: F401  (loads backend/.env before DATABASE_URL is read)
+from config import config  # also loads backend/.env before DATABASE_URL is read
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -19,9 +19,11 @@ def normalise_url(url: str) -> str:
     return url
 
 
-DATABASE_URL = normalise_url(
-    os.getenv("DATABASE_URL", "").strip() or f"sqlite:///{BASE_DIR / 'mediflow.db'}"
-)
+_url = os.getenv("DATABASE_URL", "").strip()
+if config.is_production and not _url:
+    # Hosts erase local files at every restart, so a silent SQLite fallback would lose the data.
+    raise RuntimeError("DATABASE_URL is required in production")
+DATABASE_URL = normalise_url(_url or f"sqlite:///{BASE_DIR / 'mediflow.db'}")
 
 if DATABASE_URL.startswith("sqlite"):
     engine = create_engine(

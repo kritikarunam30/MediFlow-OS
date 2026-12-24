@@ -88,6 +88,13 @@ def test_risk_score_follows_its_rules():
     assert (level, score) == ("Critical", 100) and "SpO2 88%" in reason
 
 
+def test_production_refuses_to_guess_the_database():
+    env = {**os.environ, "ENVIRONMENT": "production", "SECRET_KEY": "x" * 40, "DATABASE_URL": ""}
+    r = subprocess.run([sys.executable, "-c", "import database.connection"], cwd=BACKEND, env=env,
+                       capture_output=True, text=True)
+    assert r.returncode != 0 and "DATABASE_URL is required" in r.stderr
+
+
 def test_production_refuses_a_missing_or_short_secret():
     for key in ("", "short"):
         env = {**os.environ, "ENVIRONMENT": "production", "SECRET_KEY": key}
