@@ -1,15 +1,16 @@
 import { Link } from "react-router-dom";
 
-/** Header and centred content shared by the sign-in and sign-up pages. */
-const PublicPage = ({ backTo = "/", backLabel = "Back to Home", children }) => (
-  <div className="min-h-screen flex flex-col overflow-x-hidden font-body-md text-body-md bg-background">
-    <header className="flex justify-between items-center gap-4 w-full px-6 md:px-margin-desktop py-4 bg-surface-bright border-b border-white/5">
-      <div className="font-display-lg text-[24px] font-bold text-primary tracking-tighter">MediFlow OS</div>
-      <Link to={backTo} className="text-on-surface-variant hover:text-surface-tint transition-colors text-sm">
-        ← {backLabel}
-      </Link>
+/** Navy page with one white panel, shared by the start, sign-in and sign-up pages. */
+const PublicPage = ({ backTo, backLabel, intro, wide = false, children }) => (
+  <div className="on-navy flex min-h-[calc(100vh-var(--demo-bar))] flex-col bg-navy text-navy-text">
+    <header className="flex items-center justify-between gap-4 px-4 py-4 sm:px-8">
+      <p className="font-display text-xl font-bold text-white">MediFlow OS</p>
+      {backTo && <Link to={backTo} className="py-2 text-sm underline underline-offset-2 hover:text-white">{backLabel}</Link>}
     </header>
-    <main className="flex-grow flex items-center justify-center px-4 sm:px-6 py-12">{children}</main>
+    <main id="content" tabIndex={-1} className={`mx-auto w-full flex-1 px-4 pb-12 pt-4 sm:px-8 sm:pt-10 ${wide ? "max-w-4xl" : "max-w-lg"}`}>
+      {intro}
+      <div className="on-white rounded-xl bg-white p-5 text-ink sm:p-8">{children}</div>
+    </main>
   </div>
 );
 

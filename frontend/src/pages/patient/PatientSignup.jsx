@@ -4,7 +4,9 @@ import { useNavigate } from "react-router-dom";
 import { errorMessage, signupPatient } from "../../api/index.js";
 import PatientFields, { emptyPatient } from "../../components/PatientFields.jsx";
 import PublicPage from "../../components/PublicPage.jsx";
+import { Alert, Button } from "../../components/ui.jsx";
 import { AppContext } from "../../context/AppContext.jsx";
+import usePage from "../../hooks/usePage.js";
 
 const PatientSignup = () => {
   const navigate = useNavigate();
@@ -12,6 +14,7 @@ const PatientSignup = () => {
   const [form, setForm] = useState(emptyPatient);
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);
+  const heading = usePage("Create a patient profile");
 
   const handleChange = ({ target }) => setForm((prev) => ({ ...prev, [target.name]: target.value }));
 
@@ -30,38 +33,20 @@ const PatientSignup = () => {
   };
 
   return (
-    <PublicPage backTo="/patient/login" backLabel="Back to patient login">
-      <div className="glass-panel max-w-4xl w-full p-6 sm:p-8 rounded-xl">
-        <p className="font-data-label text-data-label text-primary-container uppercase tracking-wider">Patient Signup</p>
-        <h1 className="font-headline-lg text-headline-lg text-primary mt-4">Create your patient profile</h1>
-        <p className="text-on-surface-variant mt-4 leading-relaxed">
-          This is a demonstration project. Please enter made-up details, not real medical information.
-          {demo.data?.enabled && " New profiles are erased when the demo data is rebuilt."}
-        </p>
+    <PublicPage wide backTo="/patient/login" backLabel="Back to patient sign in">
+      <h1 ref={heading} tabIndex={-1} className="text-2xl font-semibold sm:text-3xl">Create your patient profile</h1>
+      <p className="mt-2 text-ink-muted">
+        This is a demonstration project. Please enter made-up details, not real medical information.
+        {demo.data?.enabled && " New profiles are erased when the demo data is rebuilt."}
+      </p>
 
-        <form onSubmit={handleSubmit} className="mt-8 grid gap-4 md:grid-cols-2">
-          <PatientFields
-            form={form}
-            onChange={handleChange}
-            labelClass="text-sm font-semibold text-on-surface-variant"
-            inputClass="mt-2 w-full rounded-xl border border-outline-variant bg-surface-container-low text-on-surface py-3 px-4 text-sm"
-          />
-          {error && (
-            <p role="alert" className="md:col-span-2 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-              {error}
-            </p>
-          )}
-          <div className="md:col-span-2 flex justify-end">
-            <button
-              type="submit"
-              disabled={loading}
-              className="rounded-xl bg-primary-container text-on-primary-fixed px-6 py-3 text-sm font-bold disabled:opacity-50"
-            >
-              {loading ? "Creating…" : "Create profile"}
-            </button>
-          </div>
-        </form>
-      </div>
+      <form onSubmit={handleSubmit} className="mt-6 grid gap-4 md:grid-cols-2">
+        <PatientFields form={form} onChange={handleChange} />
+        {error && <Alert tone="error" className="md:col-span-2">{error}</Alert>}
+        <div className="md:col-span-2">
+          <Button type="submit" disabled={loading} className="w-full sm:w-auto">{loading ? "Creating…" : "Create profile"}</Button>
+        </div>
+      </form>
     </PublicPage>
   );
 };

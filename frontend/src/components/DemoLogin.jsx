@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 
 import { demoLogin, errorMessage } from "../api/index.js";
 import { AppContext } from "../context/AppContext.jsx";
+import { Alert, Button } from "./ui.jsx";
 
 /** One button per demo account, optionally only those of one role. */
 const DemoLogin = ({ role, className = "" }) => {
@@ -32,40 +33,32 @@ const DemoLogin = ({ role, className = "" }) => {
   const problem = error ?? (demo.data ? null : demo.error);
 
   return (
-    <section className={className} aria-label="Demo accounts">
-      <p className="text-sm font-semibold text-primary">Try the demo, no password needed</p>
+    <section className={className} aria-labelledby="demo-title">
+      <h2 id="demo-title" className="text-lg font-semibold">Try the demo, no password needed</h2>
       {!demo.data && demo.loading && (
-        <p role="status" className="mt-3 text-sm text-on-surface-variant">
+        <p role="status" className="mt-3 text-sm text-ink-muted">
           Connecting to the server… The first visit can take up to a minute.
         </p>
       )}
       {accounts.length > 0 && (
-        <div className={`mt-3 grid gap-3 ${role ? "" : "sm:grid-cols-2 lg:grid-cols-4"}`}>
+        <div className={`mt-4 grid gap-3 ${role ? "" : "sm:grid-cols-2"}`}>
           {accounts.map((account) => (
-            <button
-              key={account.username}
-              type="button"
-              disabled={busy !== null}
-              onClick={() => open(account.username)}
-              className="rounded-xl bg-primary-container px-4 py-3 text-on-primary-fixed hover:brightness-110 disabled:opacity-60"
-            >
-              <span className="block font-bold">
-                {busy === account.username ? "Opening…" : `Open as ${account.label}`}
-              </span>
-              <span className="block text-xs">{account.description}</span>
-            </button>
+            <Button key={account.username} disabled={busy !== null} onClick={() => open(account.username)} className="flex-col !gap-0 py-3">
+              <span className="text-base">{busy === account.username ? "Opening…" : `Open as ${account.label}`}</span>
+              <span className="font-normal">{account.description}</span>
+            </Button>
           ))}
         </div>
       )}
       {problem && (
-        <p role="alert" className="mt-3 rounded-xl bg-red-50 p-3 text-sm text-red-700">
+        <Alert tone="error" className="mt-3">
           {problem}{" "}
           {!demo.data && (
-            <button type="button" onClick={demo.reload} className="font-semibold underline">
+            <button type="button" onClick={demo.reload} className="font-semibold underline underline-offset-2">
               Try again
             </button>
           )}
-        </p>
+        </Alert>
       )}
     </section>
   );
