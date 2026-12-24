@@ -1,15 +1,18 @@
-"""Check a running demo from the outside: every demo role, their limits and the main workflow.
+"""Check a running server from the outside: every role, their limits and the main workflows.
 
     python scripts/check_live.py https://your-api.onrender.com https://your-site.onrender.com --ai
 
-It books, moves and cancels one visit as a demo patient. With --ai it also asks the assistant
-one question, prepares and discards one follow-up, and drafts one note (a few AI requests).
+It signs in with the fictional accounts from README.md; set SEED_PASSWORD if theirs is different.
+It books, moves and cancels one visit, and signs up and declines one patient. With --ai it also
+asks the assistant one question, prepares and discards one follow-up, and drafts one note.
 The last check uses up this computer's sign-in attempts for one minute.
 """
 
 import argparse
 import json
+import os
 import re
+import secrets
 import sys
 import time
 from datetime import date, timedelta
@@ -19,6 +22,7 @@ from websockets.sync.client import connect
 
 STRANGER = "https://not-our-site.example"
 WAKE_SECONDS = 180
+PASSWORD = os.environ.get("SEED_PASSWORD") or "mediflow-2026"  # public, see README.md
 
 results: list[bool] = []
 
@@ -30,13 +34,13 @@ def check(name: str, passed: bool, note: object = "") -> bool:
 
 
 class Visitor:
-    """Someone using the API, signed in as a demo account or not at all."""
+    """Someone using the API, signed in or not."""
 
-    def __init__(self, api: str, username: str | None = None):
+    def __init__(self, api: str, username: str | None = None, password: str = PASSWORD):
         self.http = httpx.Client(base_url=api, timeout=90)
         self.token = None
         if username:
-            answer = self.http.post("/api/demo/login", json={"username": username})
+            answer = self.http.post("/api/auth/login", json={"username": username, "password": password})
             answer.raise_for_status()
             self.token = answer.json()["token"]
             self.http.headers["Authorization"] = f"Bearer {self.token}"
@@ -73,7 +77,7 @@ def check_server(api: str) -> None:
     check("private data needs a sign-in", anyone.status("GET", "/api/doctor/patients") == 401)
     check("a wrong password is refused", anyone.status(
         "POST", "/api/auth/login", json={"username": "dr.meera", "password": "not-the-password"}) == 401)
-    allowed = anyone.http.get("/api/demo", headers={"Origin": STRANGER}).headers.get("access-control-allow-origin")
+    allowed = anyone.http.get("/live", headers={"Origin": STRANGER}).headers.get("access-control-allow-origin")
     check("other websites cannot read the API", allowed is None, allowed or "")
 
 
@@ -85,38 +89,45 @@ def check_site(api: str, site: str) -> None:
     check("other sites cannot show it in a frame", home.headers.get("x-frame-options", "").upper() == "DENY")
     scripts = re.findall(r'src="(/assets/[^"]+\.js)"', home.text)
     check("the site was built for this API", any(api in httpx.get(site + path, timeout=30).text for path in scripts))
-    allowed = httpx.get(f"{api}/api/demo", headers={"Origin": site}, timeout=90).headers
+    allowed = httpx.get(f"{api}/live", headers={"Origin": site}, timeout=90).headers
     check("the API accepts the site", allowed.get("access-control-allow-origin") == site)
 
 
 def check_roles(api: str) -> dict[str, Visitor]:
-    accounts = Visitor(api).get("/api/demo")["accounts"]
-    check("four demo accounts are offered", len(accounts) == 4, len(accounts))
-    people = {account["username"]: Visitor(api, account["username"]) for account in accounts}
     screens = {
         "dr.meera": ["/api/doctor/dashboard", "/api/doctor/patients", "/api/doctor/appointments-by-status"],
         "lakshmi": ["/api/patient/dashboard", "/api/patient/health-report", "/api/patient/doctors"],
         "admin.main": ["/api/admin/stats", "/api/admin/queue", "/api/admin/live-map", "/api/admin/chat/all",
-                       "/api/admin/emergency/predictions"],
+                       "/api/admin/signups", "/api/admin/emergency/predictions"],
         "admin.pharmacy": ["/api/admin/stats", "/api/admin/medicine-inventory"],
     }
     refused = {
         "dr.meera": ["/api/admin/queue", "/api/patient/dashboard"],
         "lakshmi": ["/api/doctor/patients", "/api/admin/stats"],
         "admin.main": ["/api/doctor/patients", "/api/admin/medicine-inventory"],
-        "admin.pharmacy": ["/api/patient/dashboard", "/api/doctor/patients"],
+        "admin.pharmacy": ["/api/patient/dashboard", "/api/admin/signups"],
     }
+    people = {username: Visitor(api, username) for username in screens}
     for name, person in people.items():
         opened = [person.status("GET", path) for path in screens[name]]
         check(f"{name} opens their screens", set(opened) == {200}, opened)
         blocked = [person.status("GET", path) for path in refused[name]]
         check(f"{name} is refused the others", set(blocked) == {403}, blocked)
-    check("only Administration can reset the demo",
-          people["admin.pharmacy"].status("POST", "/api/demo/reset") == 403)
-    new = {"name": "Dr. Extra", "username": "dr.extra", "password": "long-enough-1", "department_id": 1}
-    check("the demo admin cannot create accounts",
-          people["admin.main"].status("POST", "/api/admin/doctors", json=new) == 403)
     return people
+
+
+def check_sign_up(api: str, admin: Visitor) -> None:
+    new = {"username": f"check-{secrets.token_hex(4)}", "password": secrets.token_urlsafe(12),
+           "name": "Live Check", "date_of_birth": "2000-01-31"}
+    anyone = Visitor(api)
+    made = anyone.http.post("/api/auth/signup", json=new)
+    check("signing up does not sign anybody in", made.status_code == 201 and "token" not in made.json(), made.status_code)
+    refused = anyone.status("POST", "/api/auth/login", json={k: new[k] for k in ("username", "password")})
+    check("a new patient waits for approval", refused == 403, refused)
+    waiting = [p["id"] for p in admin.get("/api/admin/signups")["signups"] if p["username"] == new["username"]]
+    check("Administration sees the request", len(waiting) == 1)
+    for account_id in waiting:
+        check("a declined profile is deleted", admin.status("POST", f"/api/admin/signups/{account_id}/decline") == 200)
 
 
 def check_booking(patient: Visitor, doctor: Visitor) -> None:
@@ -216,6 +227,7 @@ def main() -> int:
             check_site(api, site)
         people = check_roles(api)
         check_booking(people["lakshmi"], people["dr.meera"])
+        check_sign_up(api, people["admin.main"])
         check_forecast(people["admin.main"])
         check_microphone(api, people["dr.meera"], options.ai)
         if options.ai:

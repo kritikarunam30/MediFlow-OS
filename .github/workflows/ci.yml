@@ -39,8 +39,8 @@ jobs:
         env:
           TEST_DATABASE_URL: ${{ matrix.database == 'postgres' && 'postgresql://postgres:ci-only@localhost:5432/postgres' || '' }}
 
-  # The live server's build and start commands from render.yaml, then every demo role and the
-  # booking workflow from the outside. The free plan has 512 MB of memory.
+  # The live server's build and start commands from render.yaml, then every role and the
+  # main workflows from the outside. The free plan has 512 MB of memory.
   production:
     runs-on: ubuntu-latest
     services:
@@ -56,10 +56,9 @@ jobs:
         working-directory: backend
     env:
       ENVIRONMENT: production
-      DEMO_MODE: "true"
       SECRET_KEY: ci-only-key-that-is-long-enough-to-sign
       DATABASE_URL: postgresql://postgres:ci-only@localhost:5432/postgres
-      CORS_ORIGINS: https://demo.example
+      CORS_ORIGINS: https://site.example
       OPENBLAS_NUM_THREADS: "1"
     steps:
       - uses: actions/checkout@v4
@@ -69,6 +68,11 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements*.txt
       - run: pip install -r requirements.txt && alembic upgrade head
+      # As restore-data.yml does: first into an empty database, then over existing data.
+      - run: python scripts/seed.py --reset && python scripts/seed.py --reset
+        env:
+          ENVIRONMENT: development
+          SEED_PASSWORD: mediflow-2026
       - run: |
           uvicorn main:app --host 0.0.0.0 --port 8000 --no-proxy-headers &
           python scripts/check_live.py http://localhost:8000
