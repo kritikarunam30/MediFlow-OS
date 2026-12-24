@@ -1,0 +1,75 @@
+# Both halves of the live demo on Render. Steps and costs: docs/DEPLOY.md
+#
+# The two addresses below assume the names are free. If Render adds letters to a name,
+# change CORS_ORIGINS and VITE_API_URL to the real addresses and deploy again.
+
+services:
+  - type: web
+    name: mediflow-os-api
+    runtime: python
+    region: singapore # nearest to India; put the database in Singapore too
+    plan: free # sleeps after 15 quiet minutes. "0.5c-512mb" ($7 a month) stays awake
+    rootDir: backend
+    # Migrations run here, once per deploy. In the start command they would slow every wake-up.
+    buildCommand: pip install -r requirements.txt && alembic upgrade head
+    # One process: the request limits are kept in its memory. No proxy headers: Render tells uvicorn
+    # to believe X-Forwarded-For, which visitors can write themselves (see CLIENT_IP_HEADER).
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT --no-proxy-headers
+    healthCheckPath: /live
+    autoDeployTrigger: checksPass # only commits that pass the tests
+    buildFilter:
+      paths: [backend/**, render.yaml]
+      ignoredPaths: [backend/tests/**]
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
+      - key: ENVIRONMENT
+        value: production
+      - key: DEMO_MODE
+        value: "true"
+      - key: SECRET_KEY
+        generateValue: true
+      - key: CORS_ORIGINS
+        value: https://mediflow-os.onrender.com
+      # Render sits behind Cloudflare, which always sets this header itself.
+      - key: CLIENT_IP_HEADER
+        value: CF-Connecting-IP
+      # The maths library reserves memory for every core it sees, and the plan has 512 MB.
+      - key: OPENBLAS_NUM_THREADS
+        value: "1"
+      # Render asks for these three when you create the services. Never write them here.
+      - key: DATABASE_URL
+        sync: false
+      - key: GEMINI_API_KEYS
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+
+  - type: web
+    name: mediflow-os
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    autoDeployTrigger: checksPass
+    buildFilter:
+      paths: [frontend/**, render.yaml]
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: VITE_API_URL # public: it ends up in the page
+        value: https://mediflow-os-api.onrender.com
+    routes:
+      - type: rewrite # the browser picks the page, so every address gets the same file
+        source: /*
+        destination: /index.html
+    headers:
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin
