@@ -31,7 +31,11 @@ if DATABASE_URL.startswith("sqlite"):
     )
 else:
     # pre_ping: free hosted databases sleep and silently drop idle connections.
-    engine = create_engine(DATABASE_URL, pool_pre_ping=True, pool_size=5, max_overflow=5)
+    # The time limits turn a database that does not answer into an error instead of a frozen page.
+    engine = create_engine(
+        DATABASE_URL, pool_pre_ping=True, pool_size=5, max_overflow=5, pool_timeout=10,
+        connect_args={"connect_timeout": 10},
+    )
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
