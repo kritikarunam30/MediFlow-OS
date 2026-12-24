@@ -25,12 +25,11 @@ def describe(account: Account) -> dict:
     else:
         a = account.admin
         user = {"id": a.id, "name": a.username, "username": a.username, "department": a.department}
-    return {"role": account.role, "user": user, "demo": account.is_demo}
+    return {"role": account.role, "user": user}
 
 
-def session_for(account: Account, demo: bool = False) -> dict:
-    account.is_demo = demo
-    return {"token": create_token(account, demo), **describe(account)}
+def session_for(account: Account) -> dict:
+    return {"token": create_token(account), **describe(account)}
 
 
 def _save(db: Session, account: Account) -> Account:

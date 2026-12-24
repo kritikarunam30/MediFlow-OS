@@ -1,13 +1,15 @@
 """Fill an empty database with fictional people and records.
 
     python scripts/seed.py            # only if the database is empty
-    python scripts/seed.py --reset    # delete everything first (never in production)
+    python scripts/seed.py --reset    # put the original data back: every change and sign-up is deleted
 
-Every person here is invented. Dates are relative to today, so the demo stays current.
+Every person here is invented. Dates count from today, so a reset also moves the visits to
+today. .github/workflows/restore-data.yml does that every night for the live site.
 Passwords come from SEED_PASSWORD, or a random one is generated and printed once.
 """
 
 import argparse
+import logging
 import secrets
 import sys
 from datetime import date, datetime, time, timedelta
@@ -23,7 +25,10 @@ from database.models import (  # noqa: E402
     MedicalRecord, Medication, Patient, Prescription, PrescriptionItem, QueueEntry, Vaccination,
 )
 from security import hash_password  # noqa: E402
+from services import note_index  # noqa: E402
 from services.account_service import age_on  # noqa: E402
+
+logger = logging.getLogger(__name__)
 
 DEPARTMENTS = [
     ("Emergency", 18, "High", 30), ("ICU", 6, "Moderate", 20), ("OPD", 24, "High", 30),
@@ -276,7 +281,7 @@ def seed(db, password: str) -> None:
 
         # Two patients per doctor: one seen today, one in the coming week
         if user == "imran":
-            continue  # nothing booked, so the demo can show a follow-up being booked
+            continue  # nothing booked, so the assistant can prepare a follow-up for them
         if i % 2 == 0:
             when = datetime.combine(today, time(16, 30))
         else:
@@ -294,25 +299,50 @@ def seed(db, password: str) -> None:
     db.commit()
 
 
+def restore(db, password: str) -> None:
+    """Replace all data with the original. In one transaction: if anything fails, the old data stays."""
+    occupied = db.query(Account).first() or db.query(Patient).first()
+    if occupied and db.query(Account).filter_by(username=DOCTORS[0][0]).first() is None:
+        raise ValueError("This database holds other people. Nothing was changed.")
+    vectors = note_index.saved_vectors(db)
+    try:
+        clear(db)
+        seed(db, password)
+    except Exception:
+        db.rollback()
+        raise
+    try:
+        # The notes are the same text every time, so their old vectors still fit.
+        note_index.sync(db, known=vectors, embed=False)
+    except Exception:
+        logger.exception("Could not restore the note index; it is rebuilt when somebody asks a question")
+        db.rollback()
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--reset", action="store_true", help="delete all existing data first")
+    parser.add_argument("--reset", action="store_true", help="put the original data back, deleting every change")
     args = parser.parse_args()
     if args.reset and config.is_production:
         print("Refusing to reset a production database.")
         return 1
 
+    shown = config.seed_password is None
+    password = config.seed_password or secrets.token_urlsafe(9)
     with SessionLocal() as db:
         if args.reset:
-            clear(db)
+            try:
+                restore(db, password)
+            except ValueError as error:
+                print(error)
+                return 1
         elif db.query(Account).first() or db.query(Patient).first():
             print("The database already has data. Nothing was changed.")
             return 1
-        shown = config.seed_password is None
-        password = config.seed_password or secrets.token_urlsafe(9)
-        seed(db, password)
+        else:
+            seed(db, password)
 
-    print("Created fictional demo data. Sign in with any of these usernames:")
+    print("Loaded the fictional data. Sign in with any of these usernames:")
     print("  Admin:  ", ", ".join(u for u, _ in ADMINS))
     print("  Doctor: ", ", ".join(d[0] for d in DOCTORS))
     print("  Patient:", ", ".join(p[0] for p in PATIENTS))

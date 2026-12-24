@@ -8,11 +8,13 @@ import pytest
 from sqlalchemy import text
 
 from config import config
-from database.models import Account, AIUsage, Appointment, Consultation, Doctor, NoteChunk, Patient
+from database.models import AIUsage, Appointment, Consultation, Doctor, NoteChunk, Patient
+from scripts.seed import restore
 from services import assistant_service, note_index, patient_record
 from services.assistant_service import Claim, check_claims, hide_name
 from services.doctor_service import DoctorService
 from services.gemini import Usage
+from tests.conftest import PASSWORD
 
 
 class FakeGemini:
@@ -163,12 +165,11 @@ def test_long_sections_are_split_with_overlap():
     assert pieces[0].split(". ")[-1].rstrip(".") in pieces[1]
 
 
-def test_demo_reset_reuses_vectors(anonymous, sign_in, db, gemini, monkeypatch):
-    monkeypatch.setattr(config, "demo_mode", True)
+def test_restoring_the_data_reuses_vectors(db, gemini):
     note_index.sync(db)
     count = db.query(NoteChunk).count()
     gemini.embedded.clear()
-    assert sign_in("admin.main").post("/api/demo/reset").status_code == 200
+    restore(db, PASSWORD)
     db.expire_all()
     assert db.query(NoteChunk).count() == count and gemini.embedded == []
 
@@ -266,29 +267,14 @@ def test_every_question_is_logged_with_its_cost(sign_in, db, gemini, ids):
     assert good.cost_usd == pytest.approx(0.00055, rel=0.1) and bad.status == "error"
 
 
-def test_spending_cap_stops_requests_and_survives_a_demo_reset(sign_in, db, gemini, ids, monkeypatch):
-    monkeypatch.setattr(config, "demo_mode", True)
+def test_spending_cap_stops_requests_and_survives_restoring_the_data(sign_in, db, gemini, ids, monkeypatch):
     monkeypatch.setattr(config, "ai_daily_budget_usd", 0.0005)
     assert ask(sign_in("dr.meera"), ids["lakshmi"]).status_code == 200
     assert ask(sign_in("dr.meera"), ids["lakshmi"]).status_code == 429
-    assert sign_in("admin.main").post("/api/demo/reset").status_code == 200
+    restore(db, PASSWORD)
     db.expire_all()
     new_id = db.query(Patient).filter_by(name="Lakshmi Narayanan").one().id
-    token = sign_in_without_password(sign_in, db)
-    assert ask(token, new_id).status_code == 429
-
-
-def sign_in_without_password(sign_in, db):
-    """A reset picks a new random password, so sign in through the demo instead."""
-    from fastapi.testclient import TestClient
-
-    from main import app
-
-    client = TestClient(app)
-    session = client.post("/api/demo/login", json={"username": "dr.meera"}).json()
-    client.headers["Authorization"] = f"Bearer {session['token']}"
-    assert db.query(Account).count() == 16
-    return client
+    assert ask(sign_in("dr.meera"), new_id).status_code == 429
 
 
 def test_vectors_survive_a_round_trip(db, gemini, ids):

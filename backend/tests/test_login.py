@@ -63,6 +63,16 @@ def test_repeated_guessing_is_slowed_down(anonymous):
     assert codes == [401] * 10 + [429]
 
 
+def test_people_sharing_an_account_do_not_lock_each_other_out(anonymous):
+    def attempt(password):
+        return anonymous.post("/api/auth/login", json={"username": "lakshmi", "password": password}).status_code
+
+    assert [attempt(PASSWORD) for _ in range(12)] == [200] * 12
+    rate_limit.login_by_ip.reset()  # this test is about the limit per account
+    assert [attempt("guess") for _ in range(10)] == [401] * 10
+    assert attempt(PASSWORD) == 429  # guessing stops, even with the right answer
+
+
 def test_a_made_up_address_does_not_avoid_the_limit(anonymous, monkeypatch):
     def attempts(headers):
         for limiter in rate_limit.ALL_LIMITERS:

@@ -63,9 +63,7 @@ class Config:
         self.client_ip_header = _clean_env("CLIENT_IP_HEADER") or None
 
         # WhatsApp contacts real phone numbers, so it is off unless explicitly enabled.
-        # A public demo must never contact anyone, whatever the other setting says.
-        self.demo_mode = (_clean_env("DEMO_MODE") or "").lower() == "true"
-        self.whatsapp_enabled = not self.demo_mode and (_clean_env("WHATSAPP_ENABLED") or "").lower() == "true"
+        self.whatsapp_enabled = (_clean_env("WHATSAPP_ENABLED") or "").lower() == "true"
         self.whatsapp_webhook_url = _clean_env("WHATSAPP_WEBHOOK_URL")
 
         # Login tokens

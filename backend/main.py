@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from config import config
 from database.connection import get_db
 from middleware import BodyLimit, RequestLog, configure_logging
-from routers import admin, auth, demo, doctor, patient, websocket_scribe
+from routers import admin, auth, doctor, patient, websocket_scribe
 from services import warm_up
 
 configure_logging()
@@ -47,7 +47,6 @@ def database_unavailable(_request: Request, error: Exception):
 
 
 app.include_router(auth.router, prefix="/api/auth", tags=["authentication"])
-app.include_router(demo.router, prefix="/api/demo", tags=["demo"])
 app.include_router(admin.router, prefix="/api/admin", tags=["admin"])
 app.include_router(doctor.router, prefix="/api/doctor", tags=["doctor"])
 app.include_router(patient.router, prefix="/api/patient", tags=["patient"])

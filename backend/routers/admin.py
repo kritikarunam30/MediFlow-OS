@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from database.connection import get_db
 from database.models import AdminUser
 from schemas import ChatMessage, NewDoctor, NewPatient, SurgeForecastRequest
-from security import not_in_demo, require_admin
+from security import require_admin
 from services import account_service
 from services.admin_service import AdminService
 from services.predictive_emergency_service import PredictiveEmergencyService
@@ -16,8 +16,7 @@ from services.predictive_emergency_service import PredictiveEmergencyService
 # The router-level check means a new endpoint added here is protected by default.
 router = APIRouter(dependencies=[Depends(require_admin())])
 
-# Accounts made by a demo visitor would escape the limits on demo sessions.
-create_accounts = [Depends(require_admin("Administration")), Depends(not_in_demo)]
+administration_only = [Depends(require_admin("Administration"))]
 pharmacy_only = [Depends(require_admin("Pharmacy"))]
 
 
@@ -56,13 +55,13 @@ def get_departments(db: Session = Depends(get_db)):
     return AdminService.get_departments(db)
 
 
-@router.post("/patients", status_code=201, dependencies=create_accounts)
+@router.post("/patients", status_code=201, dependencies=administration_only)
 def create_patient(payload: NewPatient, db: Session = Depends(get_db)):
     account = account_service.create_patient(db, payload)
     return {"message": f"Patient account created for {account.patient.name}", "username": account.username}
 
 
-@router.post("/doctors", status_code=201, dependencies=create_accounts)
+@router.post("/doctors", status_code=201, dependencies=administration_only)
 def create_doctor(payload: NewDoctor, db: Session = Depends(get_db)):
     account = account_service.create_doctor(db, payload)
     return {"message": f"Doctor account created for {account.doctor.name}", "username": account.username}

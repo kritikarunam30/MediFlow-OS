@@ -16,10 +16,13 @@ router = APIRouter()
 @router.post("/login")
 def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)):
     rate_limit.login_by_ip.hit(rate_limit.client_ip(request))
-    rate_limit.login_by_user.hit(payload.username.strip().lower())
+    username = payload.username.strip().lower()
+    rate_limit.login_by_user.hit(username)
     account = authenticate(db, payload.username, payload.password)
     if account is None:
         raise HTTPException(401, "Incorrect username or password")
+    # Several people can share an account, so only wrong passwords count against it.
+    rate_limit.login_by_user.undo(username)
     return account_service.session_for(account)
 
 

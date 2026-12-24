@@ -29,10 +29,6 @@ class Account(Base):
     admin_id = Column(Integer, ForeignKey("admin_users.id"), unique=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
-    # Set for each request from the login token. Not stored: a demo visitor and the
-    # owner can use the same account with different permissions.
-    is_demo = False
-
     doctor = relationship("Doctor")
     patient = relationship("Patient")
     admin = relationship("AdminUser")

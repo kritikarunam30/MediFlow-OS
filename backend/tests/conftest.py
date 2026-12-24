@@ -15,7 +15,7 @@ sys.path.insert(0, str(BACKEND))
 for name in (
     "GEMINI_API_KEY", "GEMINI_API_KEYS", "GROQ_API_KEY", "GROK_API_KEY", "XAI_API_KEY",
     "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_WHATSAPP_NUMBER", "WHATSAPP_ENABLED",
-    "DEMO_MODE", "SEED_PASSWORD", "AI_DAILY_BUDGET_USD",
+    "SEED_PASSWORD", "AI_DAILY_BUDGET_USD",
 ):
     os.environ[name] = ""
 os.environ["ENVIRONMENT"] = "test"
