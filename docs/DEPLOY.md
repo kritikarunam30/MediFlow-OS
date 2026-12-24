@@ -65,6 +65,19 @@ This signs in as every demo role, opens their screens, confirms they are refused
 - **Visitor addresses:** sign-in limits use the address Cloudflare reports. `X-Forwarded-For` is ignored, because visitors can write anything in it.
 - **Fresh data:** the first demo sign-in fills the empty database, and the data is rebuilt each day somebody uses it.
 
+## Rolling back
+
+1. In Render, open the API service and its **Deploys** page. Click **Rollback** next to the last deploy that worked, then **Rollback to this deploy**. It reuses the old build, so it is quick. It also turns off automatic deploys.
+2. Undo the change on GitHub: open the merged pull request, click **Revert** and merge the pull request it creates. Otherwise the next deploy brings the problem back.
+3. When the checks on `main` pass, turn automatic deploys on again in the service's **Settings**.
+4. Run the check from step 4 above.
+
+If there is no **Rollback** button, start at step 2. Render keeps the builds of a free API for 7 days. Its documentation does not say whether websites can be rolled back, so for the website start at step 2 as well.
+
+**The database stays as it is.** Old code runs on newer tables as long as migrations only add things. If a migration itself is the problem, `alembic downgrade -1` with the live `DATABASE_URL` undoes the last one and **deletes the data in the tables it added**. In demo mode only fictional data is lost, and the app fills it in again.
+
+[Render's page about rollbacks](https://render.com/docs/rollbacks) was read on 24 December 2026.
+
 ## If something goes wrong
 
 | What you see | Likely cause |
@@ -72,4 +85,5 @@ This signs in as every demo role, opens their screens, confirms they are refused
 | The build stops at `alembic upgrade head` | The last lines name the problem: `DATABASE_URL` is wrong or missing, or `SECRET_KEY` was removed |
 | The site keeps saying it is connecting | `VITE_API_URL` or `CORS_ORIGINS` does not match the real address |
 | The assistant says it is not set up | `GEMINI_API_KEYS` is empty |
-| A new version is broken | In Render, open the service, then **Events**, and roll back to the previous deploy |
+| A page says "Something went wrong on our side" with a reference | Search the service's **Logs** for that reference. The error is on the lines next to it |
+| A new version is broken | See [Rolling back](#rolling-back) |

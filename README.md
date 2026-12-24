@@ -96,6 +96,27 @@ Open http://localhost:5173 and choose a demo account. The API reference is at ht
 
 To use passwords instead, set `DEMO_MODE=false` and run `python scripts/seed.py`, which adds the fictional data and prints the usernames and password. Add `--reset` to start over.
 
+## Settings
+
+The API reads these from the environment or from `backend/.env`. [backend/.env.example](backend/.env.example) explains each one. Never commit the real file.
+
+| Variable | Needed | What it does |
+|---|---|---|
+| `ENVIRONMENT` | In production | `production` makes the API refuse to start without the next two |
+| `SECRET_KEY` | In production | Signs sign-in tokens, 32 characters or more. Changing it signs everyone out |
+| `DATABASE_URL` | In production | Postgres address. Empty means a local SQLite file |
+| `CORS_ORIGINS` | In production | Address of the website, so that browsers let it use the API |
+| `CLIENT_IP_HEADER` | Behind a proxy | Header with the visitor's real address, for the sign-in limits |
+| `DEMO_MODE` | No | `true` turns on one-click sign-in and rebuilds the data daily, deleting everything else |
+| `GEMINI_API_KEYS` | For AI | Notes, assistant and follow-up agent. Separate several keys with commas |
+| `GROQ_API_KEY` | For AI | Turns recordings into text |
+| `AI_DAILY_LIMIT`, `AI_DAILY_BUDGET_USD` | No | Most AI requests a day (200) and Gemini's estimated daily cost ($0.50) |
+| `APP_TIMEZONE`, `TOKEN_HOURS` | No | Hospital time (`Asia/Kolkata`) and length of a sign-in (8 hours) |
+| `SEED_PASSWORD` | No | Password of the fictional accounts. Empty means a random one |
+| `WHATSAPP_ENABLED`, `WHATSAPP_WEBHOOK_URL`, `TWILIO_*` | No | WhatsApp messages. Also needs `pip install -r requirements-whatsapp.txt` |
+
+The website has one setting, `VITE_API_URL`: the address of the API, read when it is built. It ends up in the page, so it is not a place for secrets.
+
 ## Tests
 
 ```bash
@@ -110,6 +131,12 @@ Backend tests use a temporary SQLite database. Set `TEST_DATABASE_URL` to an emp
 ## Deploy
 
 [docs/DEPLOY.md](docs/DEPLOY.md) has the steps, costs and cold-start times for Render and Neon. [render.yaml](render.yaml) holds the configuration.
+
+If a new version is broken, use **Rollback** next to the last good deploy on Render's **Deploys** page, then undo the change in Git. The database is not rolled back. [The full steps](docs/DEPLOY.md#rolling-back) cover both, and older versions.
+
+## Logs
+
+The API writes one line per request with the time, a request ID, the path, the status and the duration, but no visitor addresses or search terms. When something breaks, the visitor sees that ID as a reference. Search the log for it to find the error.
 
 ## Access rules
 
