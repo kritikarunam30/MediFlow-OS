@@ -29,7 +29,7 @@ const MedicineInventory = () => {
           <LoadState loading={loading} error={error} onRetry={reload} hasData={!!data} empty={!!data && items.length === 0} emptyText="No medicines match your search.">
             <ul className="divide-y divide-line">
               {items.map((item) => (
-                <li key={item.id} className="grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1 py-3 md:grid-cols-[2fr_2fr_2fr_auto]">
+                <li key={item.id} className="grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1 py-3 md:grid-cols-[2fr_2fr_2fr_7rem]">
                   <p>
                     <span className="font-semibold">{item.name}</span>
                     <span className="block text-sm text-ink-muted">{item.category}</span>

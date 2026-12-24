@@ -79,8 +79,8 @@ const SurgePrediction = () => {
                 <Tooltip labelFormatter={(date) => showDay(String(date))} formatter={(value) => (Array.isArray(value) ? value.map(Math.round).join(" to ") : Math.round(value))} />
                 <ReferenceLine y={forecast?.threshold ?? 120} stroke="#b91c1c" strokeDasharray="4 4"
                   label={{ value: "Surge level", position: "insideTopRight", fill: "#b91c1c", fontSize: 12 }} />
-                <Area type="monotone" dataKey="range" name="Likely range (95%)" stroke="none" fill="#00705e" fillOpacity={0.15} />
-                <Line type="monotone" dataKey="predicted" name="Expected" stroke="#00705e" strokeWidth={2} dot={{ fill: "#00705e", r: 3 }} />
+                <Area type="monotone" dataKey="range" name="Likely range (95%)" stroke="none" fill="#00705e" fillOpacity={0.15} isAnimationActive={false} />
+                <Line type="monotone" dataKey="predicted" name="Expected" stroke="#00705e" strokeWidth={2} dot={{ fill: "#00705e", r: 3 }} isAnimationActive={false} />
               </ComposedChart>
             </ResponsiveContainer>
           </div>
