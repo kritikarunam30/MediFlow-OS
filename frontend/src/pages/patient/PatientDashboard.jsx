@@ -1,326 +1,155 @@
-import { useContext, useEffect, useState } from "react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 
-import Navbar from "../../components/Navbar.jsx";
 import {
   cancelPatientAppointment,
   errorMessage,
-  getPatientAvailableSlots,
   getPatientDashboard,
   reschedulePatientAppointment,
 } from "../../api/index.js";
 import LoadState from "../../components/LoadState.jsx";
-import { AppContext } from "../../context/AppContext.jsx";
+import PageHeader from "../../components/PageHeader.jsx";
+import SlotPicker from "../../components/SlotPicker.jsx";
+import { Alert, Badge, Button, buttonClass, Card, ConfirmButton, Empty, linkClass } from "../../components/ui.jsx";
+import { showClock, showDates, showDay } from "../../dates.js";
 import useLoad from "../../hooks/useLoad.js";
 
-const PatientDashboard = () => {
-  const { data, error, loading, reload: refreshDashboard } = useLoad(getPatientDashboard);
-  const [actionMessage, setActionMessage] = useState(null);
-  const [actionError, setActionError] = useState(null);
-  const [rescheduleTarget, setRescheduleTarget] = useState(null);
-  const [rescheduleDate, setRescheduleDate] = useState("");
-  const [rescheduleSlot, setRescheduleSlot] = useState("");
-  const [rescheduleSlots, setRescheduleSlots] = useState([]);
-  const [rescheduleLoading, setRescheduleLoading] = useState(false);
-  const { selectedPatient } = useContext(AppContext);
+const MoveVisit = ({ visit, onMoved, onClose }) => {
+  const [choice, setChoice] = useState({ date: "", slot: "" });
+  const [attempt, setAttempt] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
 
-  useEffect(() => {
-    const fetchSlots = async () => {
-      if (!rescheduleTarget?.doctor_id || !rescheduleDate) {
-        setRescheduleSlots([]);
-        return;
-      }
-
-      try {
-        setRescheduleLoading(true);
-        const response = await getPatientAvailableSlots(rescheduleTarget.doctor_id, rescheduleDate);
-        setRescheduleSlots(response.data.available_slots);
-      } catch (error) {
-        setActionError(errorMessage(error));
-        setRescheduleSlots([]);
-      } finally {
-        setRescheduleLoading(false);
-      }
-    };
-
-    fetchSlots();
-  }, [rescheduleTarget, rescheduleDate]);
-
-  const handleCancelAppointment = async (appointmentId) => {
-    setActionError(null);
-    setActionMessage(null);
-
-    try {
-      const response = await cancelPatientAppointment(appointmentId);
-      setActionMessage(response.data.message);
-      setRescheduleTarget(null);
-    } catch (error) {
-      setActionError(errorMessage(error));
-    } finally {
-      refreshDashboard();
-    }
-  };
-
-  const handleRescheduleSubmit = async (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
-    if (!rescheduleTarget?.id) return;
-
-    setActionError(null);
-    setActionMessage(null);
-
+    setBusy(true);
+    setError(null);
     try {
-      const response = await reschedulePatientAppointment(rescheduleTarget.id, {
-        appointment_date: rescheduleDate,
-        appointment_time: rescheduleSlot,
-      });
-
-      setActionMessage(response.data.message ?? "Appointment rescheduled.");
-      setRescheduleTarget(null);
-      setRescheduleDate("");
-      setRescheduleSlot("");
-      setRescheduleSlots([]);
-    } catch (error) {
-      setActionError(errorMessage(error));
-    } finally {
-      refreshDashboard();
+      await reschedulePatientAppointment(visit.id, { appointment_date: choice.date, appointment_time: choice.slot });
+      onMoved(`Your visit with ${visit.doctor} is now ${showDay(choice.date)} at ${showClock(choice.slot)}.`);
+    } catch (err) {
+      setError(errorMessage(err));
+      setChoice((prev) => ({ ...prev, slot: "" })); // the time may have been taken
+      setAttempt((count) => count + 1);
+      setBusy(false);
     }
   };
 
   return (
-    <div className="space-y-8">
-      <Navbar
-        title="Patient Dashboard"
-        subtitle={selectedPatient?.name ?? "Welcome Back"}
-      />
+    <form onSubmit={handleSubmit} aria-label={`New time with ${visit.doctor}`} className="mt-4 space-y-5 rounded-lg border border-line bg-slate-50 p-4">
+      <SlotPicker doctorId={visit.doctor_id} date={choice.date} slot={choice.slot} onChange={setChoice} attempt={attempt} />
+      {error && <Alert tone="error">{error}</Alert>}
+      <div className="flex flex-wrap gap-3">
+        <Button type="submit" disabled={busy}>{busy ? "Saving…" : "Move visit"}</Button>
+        <Button variant="secondary" onClick={onClose}>Keep the old time</Button>
+      </div>
+    </form>
+  );
+};
 
-      <LoadState loading={loading} error={error} onRetry={refreshDashboard} hasData={!!data}>
-      <div className="space-y-8">
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="bg-white border border-slate-200 rounded-2xl p-6">
-          <h3 className="text-lg font-semibold text-slate-900">Hello, {data?.patient?.name ?? "--"}</h3>
-          <p className="text-sm text-slate-600 mt-2">Here is your linked doctor and upcoming appointment.</p>
-          <div className="mt-4 bg-slate-50 rounded-xl p-4">
-            <p className="text-sm text-slate-500">Linked doctor</p>
-            <p className="text-base font-semibold text-slate-900">{data?.linked_doctor?.name ?? "--"}</p>
-            <p className="text-sm text-slate-600 mt-1">{data?.linked_doctor?.department ?? "--"}</p>
-          </div>
-          <div className="mt-4 bg-slate-50 rounded-xl p-4">
-            <p className="text-sm text-slate-500">Next appointment</p>
-            <p className="text-base font-semibold text-slate-900">
-              {data?.upcoming_appointments?.[0]?.doctor ?? "--"}
-            </p>
-            <p className="text-sm text-slate-600 mt-1">
-              {data?.upcoming_appointments?.[0]
-                ? `${data.upcoming_appointments[0].department} | ${data.upcoming_appointments[0].date} at ${data.upcoming_appointments[0].time}`
-                : ""}
-            </p>
-            <p className="text-sm text-slate-500 mt-2">{data?.upcoming_appointments?.length ? data.upcoming_appointments[0].complaint : "No upcoming appointment"}</p>
-          </div>
-        </div>
+const PatientDashboard = () => {
+  const { data, error, loading, reload } = useLoad(getPatientDashboard);
+  const [result, setResult] = useState(null); // { tone, text, count }: a new count moves the focus again
+  const [moving, setMoving] = useState(null);
 
-        <div className="bg-white border border-slate-200 rounded-2xl p-6">
-          <h3 className="text-lg font-semibold text-slate-900">Current medications</h3>
-          {data?.current_medications?.length === 0 && <p className="mt-4 text-sm text-slate-500">None recorded.</p>}
-          <ul className="mt-4 space-y-2">
-            {data?.current_medications?.map((item) => (
-              <li key={item.name} className="text-sm text-slate-600">
-                - {item.name} {item.dosage}
+  const finish = (tone, text) => {
+    setMoving(null);
+    setResult((prev) => ({ tone, text, count: (prev?.count ?? 0) + 1 }));
+    reload();
+  };
+
+  const cancel = async (visit) => {
+    try {
+      await cancelPatientAppointment(visit.id);
+      finish("success", `Your visit with ${visit.doctor} on ${showDates(visit.date)} is cancelled.`);
+    } catch (err) {
+      finish("error", errorMessage(err));
+    }
+  };
+
+  const upcoming = data?.upcoming_appointments ?? [];
+  const past = data?.past_appointments ?? [];
+  const medicines = data?.current_medications ?? [];
+  const prescriptions = data?.recent_prescriptions ?? [];
+
+  return (
+    <div className="space-y-6">
+      <PageHeader title={data ? `Hello, ${data.patient.name}` : "Your visits"} tab="Dashboard"
+        subtitle={data?.linked_doctor && `Your doctor is ${data.linked_doctor.name}, ${data.linked_doctor.department}.`}>
+        <Link to="/patient/book" className={buttonClass()}>Book a visit</Link>
+      </PageHeader>
+
+      <LoadState loading={loading} error={error} onRetry={reload} hasData={!!data}>
+        {result && <Alert key={result.count} tone={result.tone} focus>{result.text}</Alert>}
+
+        <Card title="Upcoming visits">
+          {upcoming.length === 0 && <Empty>You have no visits booked.</Empty>}
+          <ul className="divide-y divide-line">
+            {upcoming.map((visit) => (
+              <li key={visit.id} className="py-4 first:pt-0 last:pb-0">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-lg font-semibold">{showDay(visit.date)} at {showClock(visit.time)}</p>
+                    <p>{visit.doctor}, {visit.department}</p>
+                    {visit.complaint && <p className="text-sm text-ink-muted">Reason: {visit.complaint}</p>}
+                  </div>
+                  {moving !== visit.id && (
+                    <div className="flex flex-wrap gap-2">
+                      <Button variant="secondary" onClick={() => setMoving(visit.id)}>Reschedule</Button>
+                      <ConfirmButton
+                        question={`Cancel your visit on ${showDates(visit.date)} at ${showClock(visit.time)}?`}
+                        confirmLabel="Yes, cancel it"
+                        keepLabel="Keep the visit"
+                        onConfirm={() => cancel(visit)}
+                      >
+                        Cancel visit
+                      </ConfirmButton>
+                    </div>
+                  )}
+                </div>
+                {moving === visit.id && <MoveVisit visit={visit} onMoved={(text) => finish("success", text)} onClose={() => setMoving(null)} />}
               </li>
             ))}
           </ul>
-        </div>
-      </div>
+        </Card>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="bg-white border border-slate-200 rounded-2xl p-6">
-          <h3 className="text-lg font-semibold text-slate-900">Recent prescriptions</h3>
-          <div className="mt-4 space-y-3">
-            {data?.recent_prescriptions?.length === 0 && <p className="text-sm text-slate-500">None recorded.</p>}
-            {data?.recent_prescriptions?.map((prescription) => (
-              <div key={prescription.id} className="rounded-2xl bg-slate-50 p-4">
-                <p className="font-semibold text-slate-900">{prescription.doctor}</p>
-                <p className="text-sm text-slate-500 mt-1">{prescription.date}</p>
-                <p className="text-xs text-slate-500 mt-2">
-                  {prescription.medications?.map((med) => `${med.name} ${med.dosage}`).join(" • ")}
-                </p>
-              </div>
-            ))}
-          </div>
+        <div className="grid gap-6 lg:grid-cols-2">
+          <Card title="Medicines you take now" action={<Link to="/patient/health-report" className={`text-sm ${linkClass}`}>Full health report</Link>}>
+            {medicines.length === 0 && <Empty>None recorded.</Empty>}
+            <ul className="divide-y divide-line">
+              {medicines.map((item) => (
+                <li key={item.name} className="py-2"><span className="font-semibold">{item.name}</span> {item.dosage}</li>
+              ))}
+            </ul>
+          </Card>
+
+          <Card title="Recent prescriptions">
+            {prescriptions.length === 0 && <Empty>None recorded.</Empty>}
+            <ul className="divide-y divide-line">
+              {prescriptions.map((item) => (
+                <li key={item.id} className="py-2">
+                  {item.medications?.map((medicine) => `${medicine.name} ${medicine.dosage}`).join(", ")}
+                  <span className="block text-sm text-ink-muted">{showDates(item.date)}, {item.doctor}</span>
+                </li>
+              ))}
+            </ul>
+          </Card>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-2xl p-6">
-          <h3 className="text-lg font-semibold text-slate-900">Recent consultations</h3>
-          <div className="mt-4 space-y-3">
-            {data?.recent_consultations?.length === 0 && <p className="text-sm text-slate-500">None recorded.</p>}
-            {data?.recent_consultations?.map((consultation) => (
-              <div key={consultation.id} className="rounded-2xl bg-slate-50 p-4">
-                <p className="font-semibold text-slate-900">{consultation.doctor}</p>
-                <p className="text-sm text-slate-500 mt-1">{consultation.date}</p>
-                <p className="text-sm text-slate-600 mt-2">{consultation.summary}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* Appointments Section */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-6">
-        <div className="flex items-center justify-between mb-4">
-          <h3 className="text-lg font-semibold text-slate-900">My Appointments</h3>
-          <Link
-            to="/patient/book"
-            className="text-sm text-blue-600 hover:text-blue-700 font-semibold"
-          >
-            Book New Appointment →
-          </Link>
-        </div>
-        
-        {/* Upcoming Appointments */}
-        <div className="mb-6">
-          <h4 className="text-sm font-semibold text-slate-700 mb-3">Upcoming</h4>
-          {actionError && (
-            <div className="mb-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-600">
-              {actionError}
-            </div>
-          )}
-          {actionMessage && (
-            <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">
-              {actionMessage}
-            </div>
-          )}
-          <div className="space-y-3">
-            {data?.upcoming_appointments && data.upcoming_appointments.length > 0 ? (
-              data.upcoming_appointments.map((appt) => (
-                <div key={appt.id} className="rounded-xl bg-blue-50 border border-blue-200 p-4">
-                  <div className="flex items-start justify-between">
-                    <div>
-                      <p className="font-semibold text-slate-900">{appt.doctor}</p>
-                      <p className="text-sm text-slate-600 mt-1">{appt.department}</p>
-                      <p className="text-sm text-slate-500 mt-2">
-                        {appt.date} at {appt.time}
-                      </p>
-                      {appt.complaint && (
-                        <p className="text-sm text-slate-600 mt-2">
-                          <span className="font-medium">Reason:</span> {appt.complaint}
-                        </p>
-                      )}
-                    </div>
-                    <span className="px-3 py-1 text-xs font-semibold text-blue-700 bg-blue-100 rounded-full">
-                      {appt.status}
-                    </span>
-                  </div>
-                  <div className="mt-4 flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={() => handleCancelAppointment(appt.id)}
-                      className="rounded-full border border-red-200 px-4 py-1.5 text-xs font-semibold text-red-600 hover:bg-red-50"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setRescheduleTarget(appt);
-                        setRescheduleDate("");
-                        setRescheduleSlot("");
-                        setRescheduleSlots([]);
-                        setActionError(null);
-                        setActionMessage(null);
-                      }}
-                      className="rounded-full border border-blue-200 px-4 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100"
-                    >
-                      Reschedule
-                    </button>
-                  </div>
-                  {rescheduleTarget?.id === appt.id && (
-                    <form onSubmit={handleRescheduleSubmit} className="mt-4 rounded-xl bg-white p-4">
-                      <p className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-400">New slot</p>
-                      <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                        <label className="text-xs font-semibold text-slate-600">
-                          Date
-                          <input
-                            type="date"
-                            className="mt-2 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-                            value={rescheduleDate}
-                            onChange={(event) => {
-                              setRescheduleDate(event.target.value);
-                              setRescheduleSlot("");
-                            }}
-                            required
-                          />
-                        </label>
-                        <label className="text-xs font-semibold text-slate-600">
-                          Time slot
-                          <select
-                            className="mt-2 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-                            value={rescheduleSlot}
-                            onChange={(event) => setRescheduleSlot(event.target.value)}
-                            required
-                          >
-                            <option value="">Select a slot</option>
-                            {rescheduleSlots.map((slot) => (
-                              <option key={slot} value={slot}>{slot}</option>
-                            ))}
-                          </select>
-                        </label>
-                      </div>
-                      {rescheduleLoading && (
-                        <p className="mt-3 text-xs text-slate-500">Loading available slots...</p>
-                      )}
-                      <div className="mt-4 flex flex-wrap gap-2">
-                        <button
-                          type="submit"
-                          disabled={!rescheduleDate || !rescheduleSlot}
-                          className="rounded-full bg-blue-600 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50"
-                        >
-                          Confirm reschedule
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setRescheduleTarget(null)}
-                          className="rounded-full border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600"
-                        >
-                          Close
-                        </button>
-                      </div>
-                    </form>
-                  )}
+        <Card title="Past visits">
+          {past.length === 0 && <Empty>No past visits.</Empty>}
+          <ul className="divide-y divide-line">
+            {past.map((visit) => (
+              <li key={visit.id} className="flex items-start justify-between gap-3 py-2">
+                <div>
+                  <p>{showDates(visit.date)}{visit.complaint && `: ${visit.complaint}`}</p>
+                  <p className="text-sm text-ink-muted">{visit.doctor}</p>
                 </div>
-              ))
-            ) : (
-              <p className="text-sm text-slate-500">No upcoming appointments</p>
-            )}
-          </div>
-        </div>
-
-        {/* Past Appointments */}
-        <div>
-          <h4 className="text-sm font-semibold text-slate-700 mb-3">Past Appointments</h4>
-          <div className="space-y-3">
-            {data?.past_appointments && data.past_appointments.length > 0 ? (
-              data.past_appointments.slice(0, 3).map((appt) => (
-                <div key={appt.id} className="rounded-xl bg-slate-50 p-4">
-                  <div className="flex items-start justify-between">
-                    <div>
-                      <p className="font-semibold text-slate-900">{appt.doctor}</p>
-                      <p className="text-sm text-slate-500 mt-1">{appt.date}</p>
-                      {appt.complaint && (
-                        <p className="text-sm text-slate-600 mt-2">{appt.complaint}</p>
-                      )}
-                    </div>
-                    <span className="px-3 py-1 text-xs font-semibold text-slate-600 bg-slate-200 rounded-full">
-                      {appt.status}
-                    </span>
-                  </div>
-                </div>
-              ))
-            ) : (
-              <p className="text-sm text-slate-500">No past appointments</p>
-            )}
-          </div>
-        </div>
-      </div>
-      </div>
+                <Badge>{visit.status}</Badge>
+              </li>
+            ))}
+          </ul>
+        </Card>
       </LoadState>
     </div>
   );

@@ -1,230 +1,92 @@
-import { useEffect, useState } from "react";
-import Navbar from "../../components/Navbar.jsx";
-import {
-  errorMessage,
-  getPatientAvailableDoctors,
-  getPatientAvailableSlots,
-  postPatientBookAppointment,
-} from "../../api/index.js";
-import useLoad from "../../hooks/useLoad.js";
+import { useState } from "react";
+import { Link } from "react-router-dom";
+
+import { errorMessage, getPatientAvailableDoctors, postPatientBookAppointment } from "../../api/index.js";
 import LoadState from "../../components/LoadState.jsx";
+import PageHeader from "../../components/PageHeader.jsx";
+import SlotPicker from "../../components/SlotPicker.jsx";
+import { Alert, Button, buttonClass, Card, Field, fieldClass } from "../../components/ui.jsx";
+import { showClock, showDay } from "../../dates.js";
+import useLoad from "../../hooks/useLoad.js";
+
+const EMPTY = { doctor: "", date: "", slot: "", complaint: "" };
 
 const BookAppointment = () => {
-  const { data, error: loadError, loading: loadingDoctors, reload } = useLoad(getPatientAvailableDoctors);
+  const { data, error: loadError, loading, reload } = useLoad(getPatientAvailableDoctors);
   const doctors = data ?? [];
-  const [selectedDoctor, setSelectedDoctor] = useState("");
-  const [appointmentDate, setAppointmentDate] = useState("");
-  const [availableSlots, setAvailableSlots] = useState([]);
-  const [selectedSlot, setSelectedSlot] = useState("");
-  const [complaint, setComplaint] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [message, setMessage] = useState(null);
+  const [form, setForm] = useState(EMPTY);
+  const [attempt, setAttempt] = useState(0);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  const [booked, setBooked] = useState(null);
 
-  // Load free slots whenever the doctor or date changes
-  useEffect(() => {
-    setAvailableSlots([]);
-    setSelectedSlot("");
-    if (!selectedDoctor || !appointmentDate) return undefined;
+  const change = (fields) => {
+    setForm((prev) => ({ ...prev, ...fields }));
+    setError(null);
+  };
 
-    let current = true; // ignore an answer for a doctor or date no longer chosen
-    setLoading(true);
-    getPatientAvailableSlots(selectedDoctor, appointmentDate)
-      .then((response) => {
-        if (!current) return;
-        setAvailableSlots(response.data.available_slots);
-        setError(null);
-      })
-      .catch((err) => current && setError(errorMessage(err)))
-      .finally(() => current && setLoading(false));
-    return () => {
-      current = false;
-    };
-  }, [selectedDoctor, appointmentDate]);
-
-  const handleBookAppointment = async (e) => {
-    e.preventDefault();
-
-    if (!selectedDoctor || !appointmentDate || !selectedSlot) {
-      setError("Please fill in all required fields.");
-      return;
-    }
-
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
     try {
-      setLoading(true);
-      setError(null);
-      setMessage(null);
-
       const response = await postPatientBookAppointment({
-        doctor_id: parseInt(selectedDoctor),
-        appointment_date: appointmentDate,
-        appointment_time: selectedSlot,
-        complaint: complaint || null,
+        doctor_id: Number(form.doctor),
+        appointment_date: form.date,
+        appointment_time: form.slot,
+        complaint: form.complaint || null,
       });
-
-      setMessage({ type: "success", text: response.data.message, appointment: response.data.appointment });
-      setSelectedDoctor("");
-      setAppointmentDate("");
-      setComplaint("");
+      setBooked(response.data.appointment);
+      setForm(EMPTY);
     } catch (err) {
       setError(errorMessage(err));
+      setForm((prev) => ({ ...prev, slot: "" })); // the time may have been taken
+      setAttempt((count) => count + 1);
     } finally {
-      setLoading(false);
+      setBusy(false);
     }
   };
 
-  // Local calendar dates: toISOString() would give yesterday before 5:30 AM in India
-  const dateInput = (date) => date.toLocaleDateString("en-CA");
-  const getMinDate = () => dateInput(new Date());
-  const getMaxDate = () => {
-    const maxDate = new Date();
-    maxDate.setMonth(maxDate.getMonth() + 3);
-    return dateInput(maxDate);
-  };
-
-  const selectedDoctorInfo = doctors.find((doc) => doc.id === parseInt(selectedDoctor));
-
   return (
-    <div className="space-y-8">
-      <Navbar title="Book Appointment" subtitle="Schedule Your Visit" />
+    <div className="space-y-6">
+      <PageHeader title="Book a visit" />
 
-      {/* Error Message */}
-      {error && (
-        <div className="bg-red-50 border border-red-200 rounded-2xl p-4">
-          <p className="text-sm text-red-600">{error}</p>
-        </div>
-      )}
-
-      {/* Success Message */}
-      {message && message.type === "success" && (
-        <div className="bg-green-50 border border-green-200 rounded-2xl p-6">
-          <p className="text-sm uppercase tracking-[0.2em] text-green-600 font-semibold">Success</p>
-          <h3 className="text-lg font-semibold text-slate-900 mt-2">{message.text}</h3>
-          {message.appointment && (
-            <div className="mt-4 space-y-2 text-sm text-slate-600">
-              <p><strong>Doctor:</strong> {message.appointment.doctor_name} ({message.appointment.doctor_specialization})</p>
-              <p><strong>Department:</strong> {message.appointment.department}</p>
-              <p><strong>Date:</strong> {message.appointment.date}</p>
-              <p><strong>Time:</strong> {message.appointment.time}</p>
-              {message.appointment.complaint && (
-                <p><strong>Reason:</strong> {message.appointment.complaint}</p>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-
-      <LoadState
-        loading={loadingDoctors}
-        error={loadError}
-        onRetry={reload}
-        hasData={!!data}
-        empty={!!data && doctors.length === 0}
-        emptyText="No doctors are taking appointments right now."
-      >
-      {/* Booking Form */}
-      <form onSubmit={handleBookAppointment} className="bg-white border border-slate-200 rounded-2xl p-6 space-y-6">
-        {/* Step 1: Select Doctor */}
-        <div>
-          <p className="text-sm text-slate-500">Step 1</p>
-          <label className="text-sm font-semibold text-slate-700">Select Doctor</label>
-          <select
-            className="mt-2 w-full border border-slate-200 rounded-xl px-3 py-2 text-sm text-slate-900 disabled:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
-            value={selectedDoctor}
-            onChange={(e) => {
-              setSelectedDoctor(e.target.value);
-              setSelectedSlot("");
-            }}
-            required
-          >
-            <option value="">Choose a doctor</option>
-            {doctors.map((doc) => (
-              <option key={doc.id} value={doc.id}>
-                {doc.name} - {doc.specialization} ({doc.department})
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {/* Step 2: Select Date */}
-        <div>
-          <p className="text-sm text-slate-500">Step 2</p>
-          <label className="text-sm font-semibold text-slate-700">Select Date</label>
-          <input
-            type="date"
-            className="mt-2 w-full border border-slate-200 rounded-xl px-3 py-2 text-sm text-slate-900 disabled:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
-            value={appointmentDate}
-            onChange={(e) => {
-              setAppointmentDate(e.target.value);
-              setSelectedSlot("");
-            }}
-            min={getMinDate()}
-            max={getMaxDate()}
-            disabled={!selectedDoctor}
-            required
-          />
-        </div>
-
-        {/* Step 3: Select Time Slot */}
-        <div>
-          <p className="text-sm text-slate-500">Step 3</p>
-          <label className="text-sm font-semibold text-slate-700">Select Time Slot</label>
-          {loading && appointmentDate && selectedDoctor ? (
-            <p className="mt-2 text-sm text-slate-500">Loading available slots...</p>
-          ) : (
-            <select
-              className="mt-2 w-full border border-slate-200 rounded-xl px-3 py-2 text-sm text-slate-900 disabled:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
-              value={selectedSlot}
-              onChange={(e) => setSelectedSlot(e.target.value)}
-              disabled={!appointmentDate || availableSlots.length === 0}
-              required
-            >
-              <option value="">Choose a time slot</option>
-              {availableSlots.map((slot) => (
-                <option key={slot} value={slot}>
-                  {slot}
-                </option>
-              ))}
-            </select>
-          )}
-          {appointmentDate && selectedDoctor && availableSlots.length === 0 && !loading && (
-            <p className="mt-2 text-sm text-orange-600">No available slots for this date. Please select another date.</p>
-          )}
-        </div>
-
-        {/* Step 4: Reason for Visit (Optional) */}
-        <div>
-          <p className="text-sm text-slate-500">Step 4 (Optional)</p>
-          <label className="text-sm font-semibold text-slate-700">Reason for Visit</label>
-          <textarea
-            className="mt-2 w-full border border-slate-200 rounded-xl px-3 py-2 text-sm text-slate-900 disabled:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
-            value={complaint}
-            onChange={(e) => setComplaint(e.target.value)}
-            placeholder="Describe your symptoms or reason for visit..."
-            rows="3"
-          />
-        </div>
-
-        {/* Submit Button */}
-        <button
-          type="submit"
-          disabled={loading || !selectedDoctor || !appointmentDate || !selectedSlot}
-          className="w-full bg-blue-600 text-white rounded-xl px-4 py-3 text-sm font-semibold hover:bg-blue-700 disabled:bg-slate-300 disabled:text-slate-600 disabled:cursor-not-allowed transition-colors"
-        >
-          {loading ? "Booking..." : "Book Appointment"}
-        </button>
-      </form>
-      </LoadState>
-
-      {/* Selected Doctor Info */}
-      {selectedDoctorInfo && (
-        <div className="bg-slate-50 border border-slate-200 rounded-2xl p-6">
-          <p className="text-sm uppercase tracking-[0.2em] text-slate-400">Selected Doctor</p>
-          <h3 className="text-lg font-semibold text-slate-900 mt-2">{selectedDoctorInfo.name}</h3>
-          <p className="text-sm text-slate-600 mt-1">
-            {selectedDoctorInfo.specialization} | {selectedDoctorInfo.department}
+      {booked ? (
+        <Alert tone="success" focus className="!p-6">
+          <h2 className="text-lg font-semibold">Your visit is booked</h2>
+          <p className="mt-2 text-base">
+            {showDay(booked.date)} at {showClock(booked.time)} with {booked.doctor_name}, {booked.department}.
           </p>
-        </div>
+          {booked.complaint && <p className="mt-1">Reason: {booked.complaint}</p>}
+          <div className="mt-4 flex flex-wrap gap-3">
+            <Link to="/patient" className={buttonClass()}>See my visits</Link>
+            <Button variant="secondary" onClick={() => setBooked(null)}>Book another</Button>
+          </div>
+        </Alert>
+      ) : (
+        <LoadState loading={loading} error={loadError} onRetry={reload} hasData={!!data}
+          empty={!!data && doctors.length === 0} emptyText="No doctors are taking appointments right now.">
+          <Card>
+            <form onSubmit={handleSubmit} className="space-y-5">
+              <Field label="Doctor" className="max-w-xl">
+                <select value={form.doctor} required className={fieldClass} onChange={(event) => change({ doctor: event.target.value, slot: "" })}>
+                  <option value="">Choose a doctor</option>
+                  {doctors.map((doctor) => (
+                    <option key={doctor.id} value={doctor.id}>
+                      {doctor.name}, {[...new Set([doctor.specialization, doctor.department])].filter(Boolean).join(", ")}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <SlotPicker doctorId={form.doctor} date={form.date} slot={form.slot} onChange={change} attempt={attempt} />
+              <Field label="Reason for the visit (optional)" className="max-w-xl">
+                <textarea rows="3" value={form.complaint} onChange={(event) => change({ complaint: event.target.value })} className={fieldClass} />
+              </Field>
+              {error && <Alert tone="error">{error}</Alert>}
+              <Button type="submit" disabled={busy} className="w-full sm:w-auto">{busy ? "Booking…" : "Book visit"}</Button>
+            </form>
+          </Card>
+        </LoadState>
       )}
     </div>
   );
