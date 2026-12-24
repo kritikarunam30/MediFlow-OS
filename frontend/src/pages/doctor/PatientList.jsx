@@ -1,67 +1,49 @@
-import { useContext } from "react";
+import { ChevronRight } from "lucide-react";
 import { Link } from "react-router-dom";
 
-import Badge from "../../components/Badge.jsx";
-import LoadState from "../../components/LoadState.jsx";
-import Navbar from "../../components/Navbar.jsx";
 import { getDoctorPatients } from "../../api/index.js";
-import { AppContext } from "../../context/AppContext.jsx";
+import LoadState from "../../components/LoadState.jsx";
+import PageHeader from "../../components/PageHeader.jsx";
+import { Badge, Card } from "../../components/ui.jsx";
+import { showClock, showDay } from "../../dates.js";
 import useLoad from "../../hooks/useLoad.js";
 
 const PatientList = () => {
   const { data, error, loading, reload } = useLoad(getDoctorPatients);
-  const { selectedDoctor } = useContext(AppContext);
   const patients = data?.patients ?? [];
 
   return (
-    <div className="space-y-8">
-      <Navbar title="My Patients" subtitle={selectedDoctor?.name ?? "Today's Schedule"} />
-
-      <LoadState
-        loading={loading}
-        error={error}
-        onRetry={reload}
-        hasData={!!data}
-        empty={!!data && patients.length === 0}
-        emptyText="No patients yet. They appear here once they book with you."
-      >
-      <div className="bg-white border border-slate-200 rounded-2xl overflow-x-auto">
-        <table className="w-full min-w-[36rem] text-left text-sm">
-          <thead className="bg-slate-50 text-slate-500">
-            <tr>
-              <th className="px-4 py-3 font-medium">Name</th>
-              <th className="px-4 py-3 font-medium">Age</th>
-              <th className="px-4 py-3 font-medium">Appointment Time</th>
-              <th className="px-4 py-3 font-medium">Status</th>
-              <th className="px-4 py-3 font-medium">Action</th>
-            </tr>
-          </thead>
-          <tbody>
+    <div className="space-y-6">
+      <PageHeader title="My patients" subtitle="Everyone who has an appointment with you, next visit first." />
+      <Card className="!py-2">
+        <LoadState loading={loading} error={error} onRetry={reload} hasData={!!data} empty={!!data && patients.length === 0}
+          emptyText="No patients yet. They appear here once they book with you.">
+          <ul className="divide-y divide-line">
             {patients.map((patient) => {
+              const next = patient.upcoming_appointment;
               return (
-                <tr key={patient.id} className="border-t border-slate-100">
-                  <td className="px-4 py-3 font-medium text-slate-900">{patient.name}</td>
-                  <td className="px-4 py-3 text-slate-600">{patient.age}</td>
-                  <td className="px-4 py-3 text-slate-600">{patient.summary?.next_appointment ?? "--"}</td>
-                  <td className="px-4 py-3">
-                    <Badge label={patient.visit_history > 0 ? "Active" : "New"} tone={patient.visit_history > 0 ? "consultation" : "waiting"} />
-                  </td>
-                  <td className="px-4 py-3">
-                    <Link
-                      to={`/doctor/patients/${patient.id}`}
-                      aria-label={`Open record: ${patient.name}`}
-                      className="text-xs font-semibold text-blue-600 hover:text-blue-700"
-                    >
-                      Open record
-                    </Link>
-                  </td>
-                </tr>
+                // The link covers the whole row, so there is nothing small to aim for.
+                <li key={patient.id} className="group relative flex items-center justify-between gap-4 py-4">
+                  <div className="grid min-w-0 flex-1 gap-x-6 gap-y-1 sm:grid-cols-2">
+                    <div>
+                      <Link to={`/doctor/patients/${patient.id}`} aria-label={`Open record: ${patient.name}`}
+                        className="font-semibold text-brand after:absolute after:inset-0 group-hover:underline">
+                        {patient.name}
+                      </Link>
+                      <p className="text-sm text-ink-muted">Age {patient.age} · {patient.visit_history ? `${patient.visit_history} ${patient.visit_history === 1 ? "visit" : "visits"}` : <Badge tone="warning">New patient</Badge>}</p>
+                    </div>
+                    <p className="text-sm sm:self-center">
+                      <span className="text-ink-muted">Next visit: </span>
+                      {next ? `${showDay(next.date)}, ${showClock(next.time)}` : "none booked"}
+                    </p>
+                  </div>
+                  <ChevronRight aria-hidden="true" className="h-5 w-5 shrink-0 text-brand" />
+                </li>
               );
             })}
-          </tbody>
-        </table>
-      </div>
-      </LoadState>
+          </ul>
+        </LoadState>
+      </Card>
     </div>
   );
 };

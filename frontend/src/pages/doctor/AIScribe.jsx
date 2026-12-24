@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 
 import {
   errorMessage,
@@ -10,7 +11,8 @@ import {
   scribeSocketUrl,
 } from "../../api/index.js";
 import LoadState from "../../components/LoadState.jsx";
-import Navbar from "../../components/Navbar.jsx";
+import PageHeader from "../../components/PageHeader.jsx";
+import { Alert, Button, Card, Choice, Empty, Field, fieldClass } from "../../components/ui.jsx";
 import useLoad from "../../hooks/useLoad.js";
 
 const MODES = [
@@ -28,7 +30,10 @@ const AIScribe = () => {
   const { data, error: loadError, loading, reload } = useLoad(getDoctorPatients);
   const patients = data?.patients ?? [];
 
-  const [patientId, setPatientId] = useState("");
+  // "Write a note" on a patient's record opens this page with the patient already chosen.
+  const [search] = useSearchParams();
+  const [chosen, setPatientId] = useState(search.get("patient") ?? "");
+  const patientId = patients.some((patient) => String(patient.id) === chosen) ? chosen : "";
   const [mode, setMode] = useState("text");
   const [transcript, setTranscript] = useState("");
   const [draft, setDraft] = useState(null);
@@ -195,12 +200,10 @@ const AIScribe = () => {
     });
 
   const locked = !!busy || recording !== "idle";
-  const primary = "px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 disabled:bg-slate-300 disabled:text-slate-600";
-  const secondary = "px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-sm font-semibold hover:bg-slate-50 disabled:opacity-50";
 
   return (
-    <div className="space-y-8">
-      <Navbar title="AI Scribe" subtitle="Consultation Assistant" />
+    <div className="space-y-6">
+      <PageHeader title="AI Scribe" subtitle="Turns a consultation into draft notes. Nothing is saved until you approve it." />
       <LoadState
         loading={loading}
         error={loadError}
@@ -209,9 +212,8 @@ const AIScribe = () => {
         empty={!!data && patients.length === 0}
         emptyText="You have no patients yet. The scribe needs a patient to attach notes to."
       >
-        <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-6">
-          <label className="block text-sm font-semibold text-slate-700">
-            Patient
+        <Card className="space-y-5">
+          <Field label="Patient" className="max-w-md">
             <select
               value={patientId}
               disabled={locked}
@@ -221,7 +223,7 @@ const AIScribe = () => {
                 setSaved(null);
                 reset();
               }}
-              className="mt-2 block w-full max-w-md rounded-xl border border-slate-200 px-3 py-2 text-sm font-normal"
+              className={fieldClass}
             >
               <option value="">Choose a patient</option>
               {patients.map((patient) => (
@@ -230,153 +232,94 @@ const AIScribe = () => {
                 </option>
               ))}
             </select>
-          </label>
+          </Field>
 
-          <div className="flex flex-wrap gap-2" role="group" aria-label="Input method">
-            {MODES.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                aria-pressed={mode === item.id}
-                disabled={locked}
-                onClick={() => setMode(item.id)}
-                className={mode === item.id ? primary : secondary}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
+          <Choice label="Input method" options={MODES} value={mode} onChange={setMode} disabled={locked} />
 
           {mode === "record" && (
             <div className="flex flex-wrap items-center gap-3">
               {recording === "idle" ? (
-                <button type="button" className={primary} disabled={!patientId || locked} onClick={startRecording}>
-                  Start recording
-                </button>
+                <Button disabled={!patientId || locked} onClick={startRecording}>Start recording</Button>
               ) : (
                 <>
-                  <button type="button" className={secondary} onClick={togglePause}>
-                    {recording === "paused" ? "Resume" : "Pause"}
-                  </button>
-                  <button type="button" className={primary} onClick={stopRecording}>
-                    Stop and transcribe
-                  </button>
-                  <span className="font-mono text-slate-700">{formatTime(seconds)}</span>
+                  <Button onClick={stopRecording}>Stop and transcribe</Button>
+                  <Button variant="secondary" onClick={togglePause}>{recording === "paused" ? "Resume" : "Pause"}</Button>
+                  <span className="font-semibold tabular-nums">{recording === "paused" ? "Paused" : "Recording"} {formatTime(seconds)}</span>
                 </>
               )}
-              <p className="w-full text-xs text-slate-500">The transcript appears after you stop recording.</p>
+              <p className="w-full text-sm text-ink-muted">The transcript appears after you stop recording.</p>
             </div>
           )}
 
           {mode === "upload" && (
-            <label className="block text-sm font-semibold text-slate-700">
-              Audio file
-              <input
-                type="file"
-                accept="audio/*"
-                disabled={!patientId || locked}
-                onChange={handleUpload}
-                className="mt-2 block w-full text-sm font-normal text-slate-600"
-              />
-              <span className="text-xs font-normal text-slate-500">WAV, MP3, FLAC, OGG or WebM, up to 10 MB</span>
-            </label>
+            <Field label="Audio file" className="max-w-xl">
+              <input type="file" accept="audio/*" disabled={!patientId || locked} onChange={handleUpload} aria-describedby="audio-hint" className={fieldClass} />
+              <span id="audio-hint" className="mt-1 block font-normal text-ink-muted">WAV, MP3, FLAC, OGG or WebM, up to 10 MB</span>
+            </Field>
           )}
 
           {(mode === "text" || transcript) && (
-            <div>
-              <label className="block text-sm font-semibold text-slate-700">
-                Conversation transcript
-                <textarea
-                  className="mt-2 w-full min-h-[160px] border border-slate-200 rounded-xl p-3 text-sm font-normal text-slate-900"
-                  value={transcript}
-                  maxLength={20000}
-                  disabled={locked}
-                  onChange={(event) => setTranscript(event.target.value)}
-                  placeholder="Paste or type a made-up consultation…"
-                />
-              </label>
-              <button
-                type="button"
-                className={`mt-3 ${primary}`}
-                onClick={() => generate(transcript)}
-                disabled={locked || !patientId || !transcript.trim()}
-              >
-                Draft notes
-              </button>
-              {!patientId && <p className="mt-2 text-xs text-slate-500">Choose a patient first.</p>}
-            </div>
+            <Field label="Conversation transcript">
+              <textarea
+                className={`${fieldClass} min-h-40`}
+                value={transcript}
+                maxLength={20000}
+                disabled={locked}
+                onChange={(event) => setTranscript(event.target.value)}
+                placeholder="Paste or type a made-up consultation"
+              />
+            </Field>
           )}
+          {(mode === "text" || transcript) && (
+            <Button onClick={() => generate(transcript)} disabled={locked || !patientId || !transcript.trim()}>Draft notes</Button>
+          )}
+          {!patientId && <p className="text-sm text-ink-muted">Choose a patient first.</p>}
 
-          {busy && <p role="status" className="text-sm text-slate-600">{busy}</p>}
-          {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>}
-          {saved && <p role="status" className="rounded-xl border border-green-200 bg-green-50 p-3 text-sm text-green-800">{saved}</p>}
-        </div>
+          {busy && <p role="status" className="text-sm text-ink-muted">{busy}</p>}
+          {error && <Alert tone="error">{error}</Alert>}
+          {saved && <Alert tone="success" focus>{saved}</Alert>}
+        </Card>
 
         {draft && (
-          <div className="mt-8 bg-white border border-slate-200 rounded-2xl p-6 space-y-6">
-            <p
-              className={`rounded-xl border px-4 py-3 text-sm ${
-                draft.mode === "ai" ? "border-blue-200 bg-blue-50 text-blue-900" : "border-amber-300 bg-amber-50 text-amber-900"
-              }`}
-            >
+          <Card title="Draft to check" className="space-y-5">
+            <Alert tone={draft.mode === "ai" ? "neutral" : "warning"}>
               {draft.mode === "ai"
                 ? "Drafted by AI and may contain mistakes. Check it against the consultation before saving."
                 : "AI is unavailable, so this is a blank template. Nothing here was generated."}
-            </p>
+            </Alert>
 
-            <label className="block text-lg font-semibold text-slate-900">
-              SOAP notes
-              <textarea
-                className="mt-3 w-full min-h-[260px] text-sm font-normal text-slate-700 border border-slate-200 rounded-xl p-3"
-                value={draft.notes}
-                onChange={(event) => setDraft({ ...draft, notes: event.target.value })}
-              />
-            </label>
+            <Field label="SOAP notes">
+              <textarea className={`${fieldClass} min-h-64`} value={draft.notes} onChange={(event) => setDraft({ ...draft, notes: event.target.value })} />
+            </Field>
 
             <div>
-              <h3 className="text-lg font-semibold text-slate-900">Medicines mentioned</h3>
-              {draft.medications.length === 0 && <p className="mt-2 text-sm text-slate-500">None found in the transcript.</p>}
-              <div className="mt-3 space-y-3">
+              <h3 className="text-sm font-semibold">Medicines mentioned</h3>
+              {draft.medications.length === 0 && <Empty>None found in the transcript.</Empty>}
+              <div className="mt-2 divide-y divide-line">
                 {draft.medications.map((item, index) => (
-                  <div key={index} className="grid gap-2 rounded-xl border border-slate-200 p-3 sm:grid-cols-2 xl:grid-cols-5">
+                  <div key={index} role="group" aria-label={`Medicine ${index + 1}`} className="grid gap-3 py-3 sm:grid-cols-2 xl:grid-cols-[repeat(4,1fr)_auto] xl:items-end">
                     {MED_FIELDS.map((field) => (
-                      <label key={field} className="text-xs capitalize text-slate-500">
-                        {field}
-                        <input
-                          value={item[field] ?? ""}
-                          onChange={(event) => editMedication(index, field, event.target.value)}
-                          className="mt-1 w-full rounded-lg border border-slate-200 px-2 py-1.5 text-sm text-slate-900"
-                        />
-                      </label>
+                      <Field key={field} label={<span className="capitalize">{field}</span>}>
+                        <input value={item[field] ?? ""} onChange={(event) => editMedication(index, field, event.target.value)} className={fieldClass} />
+                      </Field>
                     ))}
-                    <button
-                      type="button"
-                      className={`${secondary} self-end`}
-                      onClick={() => setDraft({ ...draft, medications: draft.medications.filter((_, i) => i !== index) })}
-                    >
+                    <Button variant="secondary" aria-label={`Remove medicine ${index + 1}`}
+                      onClick={() => setDraft({ ...draft, medications: draft.medications.filter((_, i) => i !== index) })}>
                       Remove
-                    </button>
+                    </Button>
                   </div>
                 ))}
               </div>
-              <button
-                type="button"
-                className={`mt-3 ${secondary}`}
-                onClick={() => setDraft({ ...draft, medications: [...draft.medications, { name: "" }] })}
-              >
+              <Button variant="secondary" className="mt-3" onClick={() => setDraft({ ...draft, medications: [...draft.medications, { name: "" }] })}>
                 Add medicine
-              </button>
+              </Button>
             </div>
 
-            <div className="flex flex-wrap gap-3 border-t border-slate-200 pt-4">
-              <button type="button" className={primary} disabled={locked || !draft.notes.trim()} onClick={handleSave}>
-                Approve and save to record
-              </button>
-              <button type="button" className={secondary} disabled={locked} onClick={reset}>
-                Discard
-              </button>
+            <div className="flex flex-wrap gap-3 border-t border-line pt-5">
+              <Button disabled={locked || !draft.notes.trim()} onClick={handleSave}>Approve and save to record</Button>
+              <Button variant="secondary" disabled={locked} onClick={reset}>Discard</Button>
             </div>
-          </div>
+          </Card>
         )}
       </LoadState>
     </div>

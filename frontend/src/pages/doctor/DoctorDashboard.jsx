@@ -1,440 +1,221 @@
-import { CalendarCheck, CheckCircle2, ChevronLeft, ChevronRight, Clock, NotebookText, RefreshCw, UserRound } from "lucide-react";
 import { useCallback, useContext, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
 import {
+  errorMessage,
   getDoctorAppointmentsByStatus,
   getDoctorAppointmentsRange,
   getDoctorDashboard,
-  errorMessage,
   updateDoctorAppointmentStatus,
 } from "../../api/index.js";
-import Navbar from "../../components/Navbar.jsx";
 import LoadState from "../../components/LoadState.jsx";
-import StatCard from "../../components/StatCard.jsx";
+import MonthCalendar from "../../components/MonthCalendar.jsx";
+import PageHeader from "../../components/PageHeader.jsx";
+import { Alert, Badge, Button, buttonClass, Card, Choice, Empty, linkClass } from "../../components/ui.jsx";
 import { AppContext } from "../../context/AppContext.jsx";
+import { dateKey, showClock, showDates, showDay } from "../../dates.js";
 import useLoad from "../../hooks/useLoad.js";
 
-const formatDateKey = (dateValue) => {
-  const year = dateValue.getFullYear();
-  const month = String(dateValue.getMonth() + 1).padStart(2, "0");
-  const day = String(dateValue.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
+const HISTORY_SHOWN = 10;
+
+const Visit = ({ visit, when, children }) => (
+  <li className="grid gap-x-6 gap-y-2 py-4 first:pt-0 last:pb-0 md:grid-cols-[11rem_1fr_auto]">
+    <p className="font-semibold">{when}</p>
+    <div className="min-w-0">
+      <Link to={`/doctor/patients/${visit.patient_id}`} className={linkClass}>{visit.patient_name}</Link>
+      <p className="text-sm text-ink-muted">
+        {[visit.patient_age && `Age ${visit.patient_age}`, visit.patient_phone, visit.complaint].filter(Boolean).join(" · ")}
+      </p>
+      {visit.notes && <p className="mt-1 text-sm">Notes: {visit.notes}</p>}
+    </div>
+    <div className="flex flex-wrap items-start gap-2">{children}</div>
+  </li>
+);
+
+const VisitGroup = ({ title, visits, emptyText, children }) =>
+  visits.length === 0 && !emptyText ? null : (
+    <div className="mt-6 first:mt-0">
+      <h3 className="mb-3 border-b border-line pb-2 text-sm font-semibold text-ink-muted">{title}</h3>
+      {visits.length === 0 ? <Empty>{emptyText}</Empty> : <ul className="divide-y divide-line">{visits.map(children)}</ul>}
+    </div>
+  );
+
+const Visits = ({ today, byStatus, onStatus, busyId }) => {
+  const [view, setView] = useState("active");
+  const active = byStatus.data?.active_appointments ?? [];
+  const past = byStatus.data?.completed_appointments ?? [];
+  const now = dateKey(new Date());
+
+  const open = (visit) => (
+    <Visit key={visit.id} visit={visit} when={visit.date === now ? showClock(visit.time) : `${showDay(visit.date)}, ${showClock(visit.time)}`}>
+      {visit.date <= now && <Link to={`/doctor/ai-scribe?patient=${visit.patient_id}`} className={buttonClass("secondary")}>Write note</Link>}
+      <Button variant={visit.date <= now ? "primary" : "secondary"} disabled={busyId === visit.id} onClick={() => onStatus(visit, "Completed")}
+        aria-label={`Mark completed: ${visit.patient_name}, ${showDay(visit.date)}`}>
+        Mark completed
+      </Button>
+    </Visit>
+  );
+
+  return (
+    <Card
+      title="Appointments"
+      action={
+        <Choice label="Which appointments" value={view} onChange={setView}
+          options={[{ id: "active", label: `Open (${active.length})` }, { id: "past", label: `Past (${past.length})` }]} />
+      }
+    >
+      <LoadState loading={byStatus.loading} error={byStatus.error} onRetry={byStatus.reload} hasData={!!byStatus.data}>
+        {view === "active" ? (
+          <>
+            <VisitGroup title={today} visits={active.filter((visit) => visit.date === now)} emptyText="No open visits today.">{open}</VisitGroup>
+            <VisitGroup title="Earlier, still open" visits={active.filter((visit) => visit.date < now)}>{open}</VisitGroup>
+            <VisitGroup title="Coming up" visits={active.filter((visit) => visit.date > now)}>{open}</VisitGroup>
+          </>
+        ) : past.length === 0 ? (
+          <Empty>No past appointments.</Empty>
+        ) : (
+          <>
+            {past.length > HISTORY_SHOWN && <p className="mb-3 text-sm text-ink-muted">The latest {HISTORY_SHOWN} of {past.length}. Older visits are in each patient&apos;s record.</p>}
+            <ul className="divide-y divide-line">
+              {past.slice(0, HISTORY_SHOWN).map((visit) => (
+                <Visit key={visit.id} visit={visit} when={`${showDay(visit.date)}, ${showClock(visit.time)}`}>
+                  <span className="py-1.5"><Badge tone={visit.status === "Completed" ? "success" : "neutral"}>{visit.status}</Badge></span>
+                  {visit.status !== "Cancelled" && (
+                    <Button variant="secondary" disabled={busyId === visit.id} onClick={() => onStatus(visit, "Scheduled")}
+                      aria-label={`Open again: ${visit.patient_name}, ${showDay(visit.date)}`}>
+                      Open again
+                    </Button>
+                  )}
+                </Visit>
+              ))}
+            </ul>
+          </>
+        )}
+      </LoadState>
+    </Card>
+  );
 };
 
-const getMonthRange = (dateValue) => {
-  const start = new Date(dateValue.getFullYear(), dateValue.getMonth(), 1);
-  const end = new Date(dateValue.getFullYear(), dateValue.getMonth() + 1, 0);
-  return { start, end };
+const PatientSummary = ({ patient }) => {
+  const next = patient.upcoming_appointment;
+  const names = (medicines) => medicines?.map((medicine) => medicine.name).join(", ") || "None";
+  return (
+    <li className="py-3 first:pt-0 last:pb-0">
+      <Link to={`/doctor/patients/${patient.id}`} className={linkClass}>{patient.name}</Link>
+      <p className="text-sm text-ink-muted">Age {patient.age} · {patient.existing_conditions?.join(", ") || "No conditions recorded"}</p>
+      <p className="text-sm">Next visit: {next ? `${showDay(next.date)}, ${showClock(next.time)}` : "none booked"}</p>
+      <details className="mt-1 text-sm">
+        <summary className="cursor-pointer py-1 text-brand">Quick look</summary>
+        <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+          {[["Allergies", patient.allergies ?? "None"], ["Medicines now", names(patient.current_medications)], ["Medicines before", names(patient.previous_medications)],
+            ["Blood group", patient.blood_group ?? "Not recorded"], ["Phone", patient.phone ?? "Not recorded"], ["Visits", patient.visit_history]].map(([term, value]) => (
+            <div key={term} className="contents"><dt className="text-ink-muted">{term}</dt><dd>{value}</dd></div>
+          ))}
+        </dl>
+        <p className="mt-2 text-ink-muted">Latest note</p>
+        <p className="whitespace-pre-line">{patient.latest_consultation?.soap_notes ?? "No notes yet."}</p>
+      </details>
+    </li>
+  );
 };
 
 const DoctorDashboard = () => {
+  const { selectedDoctor } = useContext(AppContext);
   const { data, error, loading, reload } = useLoad(getDoctorDashboard);
   const byStatus = useLoad(getDoctorAppointmentsByStatus);
-  const patients = data?.assigned_patients ?? [];
-  const appointments = {
-    active: byStatus.data?.active_appointments ?? [],
-    completed: byStatus.data?.completed_appointments ?? [],
-  };
-  const [actionError, setActionError] = useState(null);
-  const [activeTab, setActiveTab] = useState("active");
-  const [calendarMonth, setCalendarMonth] = useState(() => new Date());
-  const [calendarAppointments, setCalendarAppointments] = useState([]);
-  const [calendarLoading, setCalendarLoading] = useState(false);
-  const { selectedDoctor } = useContext(AppContext);
+  const [result, setResult] = useState(null); // { tone, text, undo }
+  const [busyId, setBusyId] = useState(null);
+  const [month, setMonth] = useState(() => new Date());
+  const [calendar, setCalendar] = useState({ visits: [], loading: true, error: null });
 
-  const fetchAppointmentsRange = useCallback(async () => {
-    setCalendarLoading(true);
+  const loadCalendar = useCallback(async () => {
+    setCalendar((prev) => ({ ...prev, loading: true, error: null }));
     try {
-      const { start, end } = getMonthRange(calendarMonth);
-      const response = await getDoctorAppointmentsRange(formatDateKey(start), formatDateKey(end));
-      setCalendarAppointments(response.data.appointments);
+      const [year, index] = [month.getFullYear(), month.getMonth()];
+      const response = await getDoctorAppointmentsRange(dateKey(new Date(year, index, 1)), dateKey(new Date(year, index + 1, 0)));
+      setCalendar({ visits: response.data.appointments, loading: false, error: null });
     } catch (err) {
-      setActionError(errorMessage(err));
-    } finally {
-      setCalendarLoading(false);
+      setCalendar({ visits: [], loading: false, error: errorMessage(err) });
     }
-  }, [calendarMonth]);
+  }, [month]);
 
   useEffect(() => {
-    fetchAppointmentsRange();
-    window.addEventListener("focus", fetchAppointmentsRange);
-    return () => window.removeEventListener("focus", fetchAppointmentsRange);
-  }, [fetchAppointmentsRange]);
+    loadCalendar();
+    window.addEventListener("focus", loadCalendar);
+    return () => window.removeEventListener("focus", loadCalendar);
+  }, [loadCalendar]);
 
-  const handleStatusChange = async (appointmentId, nextStatus) => {
-    setActionError(null);
+  const changeStatus = async (visit, status, undone = false) => {
+    setBusyId(visit.id);
     try {
-      await updateDoctorAppointmentStatus(appointmentId, nextStatus);
+      await updateDoctorAppointmentStatus(visit.id, status);
+      const text = `${visit.patient_name}'s visit is ${status === "Completed" ? "marked as completed" : "open again"}.`;
+      setResult({ tone: "success", text, undo: undone ? null : () => changeStatus(visit, status === "Completed" ? "Scheduled" : "Completed", true) });
     } catch (err) {
-      setActionError(errorMessage(err));
+      setResult({ tone: "error", text: errorMessage(err) });
     }
-    await Promise.all([byStatus.reload(), reload(), fetchAppointmentsRange()]);
+    await Promise.all([byStatus.reload(), reload(), loadCalendar()]);
+    setBusyId(null);
   };
 
-  const monthLabel = calendarMonth.toLocaleDateString("en-US", {
-    month: "long",
-    year: "numeric",
-  });
-
-  const dayLabels = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-  const monthStart = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth(), 1);
-  const gridStart = new Date(monthStart);
-  gridStart.setDate(monthStart.getDate() - monthStart.getDay());
-
-  const calendarDays = Array.from({ length: 42 }, (_, index) => {
-    const day = new Date(gridStart);
-    day.setDate(gridStart.getDate() + index);
-    return day;
-  });
-
-  const appointmentsByDate = calendarAppointments.reduce((acc, appt) => {
-    if (!acc[appt.date]) {
-      acc[appt.date] = [];
-    }
-    acc[appt.date].push(appt);
-    return acc;
-  }, {});
+  const today = data
+    ? `Today: ${data.appointments_today} ${data.appointments_today === 1 ? "visit" : "visits"}, ${data.completed} completed, ${data.pending} to go`
+    : "Today";
 
   return (
-    <div className="space-y-8">
-      <Navbar title="Doctor Dashboard" subtitle={selectedDoctor?.department ?? "Daily Overview"} />
+    <div className="space-y-6">
+      <PageHeader title="Doctor Dashboard" subtitle={[selectedDoctor?.name, selectedDoctor?.department].filter(Boolean).join(", ")} />
 
-      {actionError && (
-        <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{actionError}</p>
+      {result && (
+        <Alert key={result.text} tone={result.tone} focus className="flex flex-wrap items-center justify-between gap-3">
+          {result.text}
+          {result.undo && <button type="button" onClick={result.undo} disabled={busyId !== null} className="min-h-8 font-semibold underline underline-offset-2">Undo</button>}
+        </Alert>
       )}
-      <LoadState loading={loading} error={error} onRetry={reload} hasData={!!data}>
-      <div className="space-y-8">
 
-      <div className="rounded-3xl border border-slate-200 bg-gradient-to-br from-slate-950 to-slate-800 text-white p-6 sm:p-8 shadow-lg">
-        <p className="text-xs uppercase tracking-[0.35em] text-cyan-300/80">Active doctor</p>
-        <h3 className="text-2xl sm:text-3xl font-semibold mt-3">{selectedDoctor?.name ?? data?.doctor?.name ?? "Selected doctor"}</h3>
-        <p className="text-slate-300 mt-2">
-          {[...new Set([data?.doctor?.department, data?.doctor?.specialization])].filter(Boolean).join(" • ")}
-        </p>
-      </div>
+      <Visits today={today} byStatus={byStatus} onStatus={changeStatus} busyId={busyId} />
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <StatCard
-          label="Appointments today"
-          value={data?.appointments_today ?? "--"}
-          icon={CalendarCheck}
-        />
-        <StatCard
-          label="Completed"
-          value={data?.completed ?? "--"}
-          icon={CheckCircle2}
-          accent="text-green-600"
-        />
-        <StatCard
-          label="Pending"
-          value={data?.pending ?? "--"}
-          icon={Clock}
-          accent="text-amber-600"
-        />
-      </div>
-
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-        <div className="xl:col-span-2 min-w-0 bg-white border border-slate-200 rounded-2xl p-6">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <p className="text-sm text-slate-500">Assigned patients calendar</p>
-              <h3 className="text-xl font-semibold text-slate-900 mt-2">{monthLabel}</h3>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setCalendarMonth(new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() - 1, 1))}
-                className="h-9 w-9 rounded-full border border-slate-200 text-slate-500 hover:text-slate-900 hover:border-slate-300 transition"
-                aria-label="Previous month"
-              >
-                <ChevronLeft className="h-4 w-4 mx-auto" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setCalendarMonth(new Date())}
-                className="px-3 py-2 rounded-full border border-slate-200 text-xs font-semibold text-slate-600 hover:text-slate-900 hover:border-slate-300 transition"
-              >
-                Today
-              </button>
-              <button
-                type="button"
-                onClick={() => setCalendarMonth(new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + 1, 1))}
-                className="h-9 w-9 rounded-full border border-slate-200 text-slate-500 hover:text-slate-900 hover:border-slate-300 transition"
-                aria-label="Next month"
-              >
-                <ChevronRight className="h-4 w-4 mx-auto" />
-              </button>
-              <button
-                type="button"
-                onClick={fetchAppointmentsRange}
-                className="inline-flex items-center gap-2 px-3 py-2 rounded-full border border-slate-200 text-xs font-semibold text-slate-600 hover:text-slate-900 hover:border-slate-300 transition"
-              >
-                <RefreshCw className={`h-4 w-4 ${calendarLoading ? "animate-spin" : ""}`} />
-                Refresh
-              </button>
-            </div>
-          </div>
-
-          <div className="overflow-x-auto">
-          <div className="min-w-[38rem]">
-          <div className="mt-6 grid grid-cols-7 gap-2 text-xs font-semibold text-slate-500">
-            {dayLabels.map((label) => (
-              <div key={label} className="text-center">
-                {label}
-              </div>
-            ))}
-          </div>
-
-          <div className="mt-3 grid grid-cols-7 gap-2">
-            {calendarDays.map((day) => {
-              const dateKey = formatDateKey(day);
-              const dayAppointments = appointmentsByDate[dateKey] || [];
-              const isCurrentMonth = day.getMonth() === calendarMonth.getMonth();
-              const isToday = formatDateKey(new Date()) === dateKey;
-
-              return (
-                <div
-                  key={dateKey}
-                  className={`min-h-[7.5rem] rounded-xl border border-slate-200 p-2 text-xs transition ${
-                    isCurrentMonth ? "bg-white" : "bg-slate-50 text-slate-400"
-                  } ${isToday ? "border-cyan-400 shadow-sm" : ""}`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span className={`text-xs font-semibold ${isCurrentMonth ? "text-slate-700" : "text-slate-400"}`}>
-                      {day.getDate()}
-                    </span>
-                    {dayAppointments.length > 0 ? (
-                      <span className="rounded-full bg-cyan-100 px-2 py-0.5 text-[10px] font-semibold text-cyan-700">
-                        {dayAppointments.length}
-                      </span>
-                    ) : null}
-                  </div>
-                  <div className="mt-2 space-y-1">
-                    {dayAppointments.slice(0, 3).map((appt) => (
-                      <div key={appt.id} className="rounded-md bg-slate-100 px-2 py-1 text-[11px] text-slate-700">
-                        <p className="font-semibold">{appt.time}</p>
-                        <p className="truncate">{appt.patient_name}</p>
-                      </div>
-                    ))}
-                    {dayAppointments.length > 3 ? (
-                      <p className="text-[10px] text-slate-400">+{dayAppointments.length - 3} more</p>
-                    ) : null}
-                    {dayAppointments.length === 0 ? (
-                      <p className="text-[10px] text-slate-300">No patients</p>
-                    ) : null}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-          </div>
-          </div>
+      <div className="grid gap-6 xl:grid-cols-[2fr_1fr] xl:items-start">
+        <div className="min-w-0 space-y-3">
+          {calendar.error && <Alert tone="error">The calendar could not be loaded. {calendar.error}</Alert>}
+          <MonthCalendar month={month} onMonth={setMonth} visits={calendar.visits} loading={calendar.loading} onRefresh={loadCalendar} />
         </div>
-
-        <div className="bg-white border border-slate-200 rounded-2xl p-6">
-          <div className="flex items-center gap-2">
-            <UserRound className="h-5 w-5 text-cyan-600" />
-            <h3 className="text-lg font-semibold text-slate-900">Assigned patients</h3>
-          </div>
-          <div className="mt-4 space-y-3 max-h-[52rem] overflow-auto pr-1">
-            {patients.length === 0 && <p className="text-sm text-slate-500">No patients yet.</p>}
-            {patients.map((patient) => (
-              <div key={patient.id} className="group rounded-2xl border border-slate-200 p-4 hover:border-cyan-300 hover:shadow-sm transition">
-                <div className="flex items-start justify-between gap-4">
-                  <div>
-                    <Link to={`/doctor/patients/${patient.id}`} className="font-semibold text-blue-700 hover:underline">{patient.name}</Link>
-                    <p className="text-sm text-slate-500">Age {patient.age} • Visits {patient.visit_history}</p>
-                    <p className="text-xs text-slate-400 mt-1">Next: {patient.summary?.next_appointment ?? "None scheduled"}</p>
-                  </div>
-                  <NotebookText className="h-5 w-5 text-slate-400 group-hover:text-cyan-600 transition" />
-                </div>
-
-                <div className="mt-3 space-y-2 text-sm text-slate-600">
-                  <p>Blood group: {patient.blood_group ?? "--"}</p>
-                  <p>Allergies: {patient.allergies ?? "--"}</p>
-                  <p>Current medications: {patient.current_medications?.map((med) => med.name).join(", ") || "None"}</p>
-                  <p>Conditions: {patient.existing_conditions?.join(", ") || "None"}</p>
-                  <p>Phone: {patient.phone ?? "--"}</p>
-                  <p>Previous meds: {patient.previous_medications?.map((med) => med.name).join(", ") || "None"}</p>
-                  <div className="rounded-xl bg-slate-50 p-3 text-slate-600 mt-2">
-                    <p className="font-medium text-slate-700">Latest consultation note:</p>
-                    <p className="mt-1 text-sm whitespace-pre-line">{patient.latest_consultation?.soap_notes ?? "No consultation yet"}</p>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
+        <Card title="My patients">
+          <LoadState loading={loading} error={error} onRetry={reload} hasData={!!data} empty={data?.assigned_patients?.length === 0} emptyText="No patients yet.">
+            <ul className="divide-y divide-line">{data?.assigned_patients?.map((patient) => <PatientSummary key={patient.id} patient={patient} />)}</ul>
+          </LoadState>
+        </Card>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="bg-white border border-slate-200 rounded-2xl p-6">
-          <h3 className="text-lg font-semibold text-slate-900">Recent consultations</h3>
-          <div className="mt-4 space-y-3">
-            {data?.recent_consultations?.length === 0 && <p className="text-sm text-slate-500">None yet.</p>}
-            {data?.recent_consultations?.map((consultation) => (
-              <div key={consultation.id} className="rounded-2xl bg-slate-50 p-4">
-                <p className="font-semibold text-slate-900">{consultation.patient}</p>
-                <p className="text-sm text-slate-500 mt-1">{consultation.date}</p>
-                <p className="text-sm text-slate-600 mt-2 whitespace-pre-line">{consultation.soap_notes}</p>
-              </div>
-            ))}
-          </div>
+      {data && (
+        <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
+          <Card title="Recent notes">
+            {!data.recent_consultations?.length && <Empty>None yet.</Empty>}
+            <ul className="divide-y divide-line">
+              {data.recent_consultations?.map((note) => (
+                <li key={note.id} className="py-1">
+                  <details>
+                    <summary className="cursor-pointer py-1.5"><span className="font-semibold">{note.patient}</span>, {showDates(note.date)}</summary>
+                    <p className="whitespace-pre-line pb-3 pl-4 text-sm">{note.soap_notes}</p>
+                  </details>
+                </li>
+              ))}
+            </ul>
+          </Card>
+          <Card title="Recent prescriptions">
+            {!data.recent_prescriptions?.length && <Empty>None yet.</Empty>}
+            <ul className="divide-y divide-line">
+              {data.recent_prescriptions?.map((item) => (
+                <li key={item.id} className="py-2">
+                  <p><span className="font-semibold">{item.patient}</span>, {showDates(item.date)}</p>
+                  <p className="text-sm">{item.medications?.map((medicine) => `${medicine.medication || medicine.name} ${medicine.dosage}`).join(", ")}</p>
+                  {item.notes && <p className="text-sm text-ink-muted">{item.notes}</p>}
+                </li>
+              ))}
+            </ul>
+          </Card>
         </div>
-
-        <div className="bg-white border border-slate-200 rounded-2xl p-6">
-          <h3 className="text-lg font-semibold text-slate-900">Recent prescriptions</h3>
-          <div className="mt-4 space-y-3">
-            {data?.recent_prescriptions?.length === 0 && <p className="text-sm text-slate-500">None yet.</p>}
-            {data?.recent_prescriptions?.map((prescription) => (
-              <div key={prescription.id} className="rounded-2xl bg-slate-50 p-4">
-                <p className="font-semibold text-slate-900">{prescription.patient}</p>
-                <p className="text-sm text-slate-500 mt-1">{prescription.date}</p>
-                <p className="text-sm text-slate-600 mt-2">{prescription.notes}</p>
-                <p className="text-xs text-slate-500 mt-2">
-                  {prescription.medications?.map((med) => `${med.medication || med.name} ${med.dosage}`).join(" • ")}
-                </p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* Appointment Management Section */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-6">
-        <h3 className="text-lg font-semibold text-slate-900 mb-4">Appointment Management</h3>
-        
-        {/* Tab Navigation */}
-        <div className="flex gap-2 mb-6 border-b border-slate-200">
-          <button
-            onClick={() => setActiveTab("active")}
-            className={`px-4 py-2 text-sm font-semibold transition-colors ${
-              activeTab === "active"
-                ? "text-blue-600 border-b-2 border-blue-600"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            Active ({appointments.active.length})
-          </button>
-          <button
-            onClick={() => setActiveTab("completed")}
-            className={`px-4 py-2 text-sm font-semibold transition-colors ${
-              activeTab === "completed"
-                ? "text-blue-600 border-b-2 border-blue-600"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            History ({appointments.completed.length})
-          </button>
-        </div>
-
-        {/* Active Appointments */}
-        {activeTab === "active" && (
-          <div className="space-y-3">
-            {appointments.active.length > 0 ? (
-              appointments.active.map((appt) => (
-                <div key={appt.id} className="rounded-xl border border-blue-200 bg-blue-50 p-4">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="flex-1">
-                      <div className="flex items-center gap-3">
-                        <p className="font-semibold text-slate-900">{appt.patient_name}</p>
-                        <span className="px-2 py-1 text-xs font-semibold text-blue-700 bg-blue-100 rounded-full">
-                          {appt.status}
-                        </span>
-                      </div>
-                      <p className="text-sm text-slate-600 mt-1">
-                        Age {appt.patient_age} | {appt.patient_phone}
-                      </p>
-                      <p className="text-sm text-slate-500 mt-2">
-                        {appt.date} at {appt.time}
-                      </p>
-                      {appt.complaint && (
-                        <p className="text-sm text-slate-600 mt-2">
-                          <span className="font-medium">Complaint:</span> {appt.complaint}
-                        </p>
-                      )}
-                      {appt.notes && (
-                        <p className="text-sm text-slate-600 mt-2">
-                          <span className="font-medium">Notes:</span> {appt.notes}
-                        </p>
-                      )}
-                    </div>
-                    <div>
-                      <select
-                        aria-label={`Status for ${appt.patient_name}`}
-                        className="border border-slate-200 rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                        value="Active"
-                        onChange={(e) => handleStatusChange(appt.id, e.target.value === "Completed" ? "Completed" : "Scheduled")}
-                      >
-                        <option value="Active">Active</option>
-                        <option value="Completed">Completed</option>
-                      </select>
-                    </div>
-                  </div>
-                </div>
-              ))
-            ) : (
-              <p className="text-sm text-slate-500 text-center py-8">No active appointments</p>
-            )}
-          </div>
-        )}
-
-        {/* Completed Appointments */}
-        {activeTab === "completed" && (
-          <div className="space-y-3">
-            {appointments.completed.length > 0 ? (
-              appointments.completed.slice(0, 10).map((appt) => (
-                <div key={appt.id} className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-                  <div className="flex items-start justify-between">
-                    <div className="flex-1">
-                      <div className="flex items-center gap-3">
-                        <p className="font-semibold text-slate-900">{appt.patient_name}</p>
-                        <span className="px-2 py-1 text-xs font-semibold text-slate-600 bg-slate-200 rounded-full">
-                          {appt.status}
-                        </span>
-                      </div>
-                      <p className="text-sm text-slate-600 mt-1">
-                        Age {appt.patient_age}
-                      </p>
-                      <p className="text-sm text-slate-500 mt-2">
-                        {appt.date} at {appt.time}
-                      </p>
-                      {appt.complaint && (
-                        <p className="text-sm text-slate-600 mt-2">
-                          <span className="font-medium">Complaint:</span> {appt.complaint}
-                        </p>
-                      )}
-                      {appt.notes && (
-                        <p className="text-sm text-slate-600 mt-2">
-                          <span className="font-medium">Notes:</span> {appt.notes}
-                        </p>
-                      )}
-                    </div>
-                    {appt.status !== "Cancelled" && (
-                    <div className="ml-4">
-                      <select
-                        aria-label={`Status for ${appt.patient_name}`}
-                        className="border border-slate-200 rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                        value="Completed"
-                        onChange={(e) => handleStatusChange(appt.id, e.target.value === "Completed" ? "Completed" : "Scheduled")}
-                      >
-                        <option value="Completed">Completed</option>
-                        <option value="Active">Active</option>
-                      </select>
-                    </div>
-                    )}
-                  </div>
-                </div>
-              ))
-            ) : (
-              <p className="text-sm text-slate-500 text-center py-8">No past appointments</p>
-            )}
-          </div>
-        )}
-      </div>
-      </div>
-      </LoadState>
+      )}
     </div>
   );
 };
