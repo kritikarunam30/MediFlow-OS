@@ -1,17 +1,22 @@
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import TimeoutError as PoolTimeout
 from sqlalchemy.orm import Session
 
 from config import config
 from database.connection import get_db
+from middleware import BodyLimit, RequestLog, configure_logging
 from routers import admin, auth, demo, doctor, patient, websocket_scribe
 from services import warm_up
 
-logging.basicConfig(level=logging.INFO)
+configure_logging()
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
@@ -23,12 +28,23 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(title="MediFlow OS API", version="0.2.0", lifespan=lifespan)
 
+# The last one added runs first. CORS comes first, so that the site can also read the errors.
+app.add_middleware(BodyLimit)
+app.add_middleware(RequestLog)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=config.cors_origins,
     allow_methods=["GET", "POST", "PUT"],
     allow_headers=["Authorization", "Content-Type"],
 )
+
+
+@app.exception_handler(OperationalError)
+@app.exception_handler(PoolTimeout)
+def database_unavailable(_request: Request, error: Exception):
+    logger.error("Database unavailable: %s", type(error).__name__, exc_info=error)
+    return JSONResponse({"detail": "The database is not answering. Please try again in a moment."}, 503)
+
 
 app.include_router(auth.router, prefix="/api/auth", tags=["authentication"])
 app.include_router(demo.router, prefix="/api/demo", tags=["demo"])
@@ -61,6 +77,6 @@ def health_check(db: Session = Depends(get_db)):
     try:
         db.execute(text("SELECT 1"))
     except Exception:
-        logging.getLogger(__name__).exception("Health check failed")
+        logger.exception("Health check failed")
         raise HTTPException(503, "Database unavailable")
     return {"status": "healthy"}
