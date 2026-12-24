@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { errorMessage, getPatientAvailableSlots } from "../api/index.js";
-import { dateKey, showClock } from "../dates.js";
+import { dateKey, showClock, showDates } from "../dates.js";
 import { Field, fieldClass } from "./ui.jsx";
 
 const lastDay = () => {
@@ -16,10 +16,12 @@ const lastDay = () => {
  */
 const SlotPicker = ({ doctorId, date, slot, onChange, attempt = 0 }) => {
   const [{ slots, loading, error }, setState] = useState({ slots: [] });
+  const [first, last] = [dateKey(new Date()), lastDay()];
+  const bookable = !!doctorId && date >= first && date <= last; // while a year is typed, it is 0002 or 0020
 
   useEffect(() => {
-    setState({ slots: [], loading: !!(doctorId && date) });
-    if (!doctorId || !date) return undefined;
+    setState({ slots: [], loading: bookable });
+    if (!bookable) return undefined;
 
     let current = true; // ignore an answer for a doctor or date no longer chosen
     getPatientAvailableSlots(doctorId, date)
@@ -28,19 +30,19 @@ const SlotPicker = ({ doctorId, date, slot, onChange, attempt = 0 }) => {
     return () => {
       current = false;
     };
-  }, [doctorId, date, attempt]);
+  }, [doctorId, date, bookable, attempt]);
 
   const hint =
     error ??
     (!doctorId ? "Choose a doctor to see free times."
-      : !date ? "Choose a date to see free times."
+      : !bookable ? `Choose a date from today to ${showDates(last)} to see free times.`
         : loading ? "Loading free times…"
           : !slots.length ? "No free times on this day. Please choose another date." : null);
 
   return (
     <div className="space-y-5">
       <Field label="Date" className="max-w-xs">
-        <input type="date" value={date} min={dateKey(new Date())} max={lastDay()} required className={fieldClass}
+        <input type="date" value={date} min={first} max={last} required className={fieldClass}
           onChange={(event) => onChange({ date: event.target.value, slot: "" })} />
       </Field>
       <fieldset>
