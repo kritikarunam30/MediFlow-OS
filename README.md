@@ -1,12 +1,46 @@
 # MediFlow OS
 
-A hospital management demo with separate workspaces for admins, doctors and patients: appointments, a waiting queue, consultation notes and an AI-assisted scribe.
+A hospital management app with separate workspaces for admins, doctors and patients: appointments, a waiting queue, consultation notes and an AI-assisted scribe.
 
-This is a demonstration project. It uses fictional data only, makes no claim of regulatory compliance and is not for real medical use.
+This is a portfolio project. It uses fictional data only, makes no claim of regulatory compliance and is not for real medical use.
+
+## Sign in
+
+Everybody uses the same sign-in page, and the account decides which workspace opens. All of these accounts have the password `mediflow-2026`:
+
+| Username | Who | What to look at |
+|---|---|---|
+| `dr.meera` | Dr. Meera Krishnan, Cardiology | Today's visits, patient records, MediFlow Assistant, follow-ups, AI Scribe |
+| `lakshmi` | Lakshmi Narayanan, patient | Upcoming visits, booking, health report |
+| `admin.main` | Administration | New sign-ups to approve, creating accounts, queue, forecast, emergency page |
+| `admin.pharmacy` | Pharmacy | Medicine list, queue, department chat |
+
+The same password also opens the doctors `dr.arvind` (Orthopaedics), `dr.farah` (Paediatrics) and `dr.rohan` (General Medicine), the admins `admin.radiology` and `admin.ward`, and the other seven patients below.
+
+New patients can create a profile, but they cannot sign in until `admin.main` approves it under **Approvals**. Declining deletes the profile.
+
+These sign-in details are public on purpose, because every person and record is invented. Visitors share the accounts and see each other's changes. A nightly job puts the original data back, which also deletes new sign-ups. Please do not enter real medical details.
+
+## The data
+
+[backend/scripts/seed.py](backend/scripts/seed.py) creates it. Dates count from the day it runs, so there is always a visit today.
+
+| Patient | Username | Doctor | Condition | Past visits |
+|---|---|---|---|---|
+| Lakshmi Narayanan, 62 | `lakshmi` | Dr. Meera Krishnan | Hypertension | 12 over three years |
+| Imran Qureshi, 55 | `imran` | Dr. Meera Krishnan | Raised cholesterol | 12 over three years |
+| Kavya Subramaniam, 31 | `kavya` | Dr. Arvind Reddy | Ankle sprain | 3 |
+| Harish Patil, 68 | `harish` | Dr. Arvind Reddy | Knee osteoarthritis | 3 |
+| Ananya Bose, 9 | `ananya` | Dr. Farah Siddiqui | Mild asthma | 3 |
+| Vihaan Chatterjee, 7 | `vihaan` | Dr. Farah Siddiqui | Iron deficiency | 3 |
+| Sunita Jadhav, 47 | `sunita` | Dr. Rohan Deshmukh | Type 2 diabetes | 3 |
+| Joseph Fernandes, 38 | `joseph` | Dr. Rohan Deshmukh | Seasonal allergy | 3 |
+
+Each past visit has a note, a test result and a prescription. Everyone except Imran has a visit booked, so the follow-up agent has one to prepare. There are also six departments, three people in the queue and three chat messages.
 
 ## What works
 
-**Patients** sign up, book, reschedule and cancel appointments, and view their health report.
+**Patients** sign up and, once an admin has approved them, book, reschedule and cancel appointments, and view their health report.
 
 **Doctors** see a calendar and the records of patients who have an appointment with them, update appointment status, and use the AI Scribe.
 
@@ -14,19 +48,9 @@ This is a demonstration project. It uses fictional data only, makes no claim of 
 
 **Prepare a follow-up** is a small AI agent. It reads the doctor's latest notes, checks booked visits and free times, and drafts a visit and a message to the patient, showing each step. The doctor can edit, approve or discard the draft. Nothing is booked before approval, and messages are simulated and never sent.
 
-**Admins** manage the waiting queue, chat between departments and view a demand forecast. Creating accounts is limited to the Administration department, and the medicine list to Pharmacy.
+**Admins** manage the waiting queue, chat between departments and view a demand forecast. Approving sign-ups and creating accounts are limited to the Administration department, and the medicine list to Pharmacy.
 
 **AI Scribe** drafts SOAP notes from typed text, an uploaded audio file or a recording. The recording is transcribed after it is stopped. Notes are saved to the patient's record only after the doctor reviews and approves them. If no AI provider is available, it opens a blank template and says so.
-
-## Demo mode
-
-With `DEMO_MODE=true` the app shows a "Demo: fictional data" label on every page and offers one-click sign-in as a doctor, a patient, an Administration admin or a Pharmacy admin. No password is needed.
-
-- Demo visitors get the normal limits of their role. In addition, the demo admin cannot create accounts, and WhatsApp stays off.
-- An Administration admin can reset the data from the label at the top. A reset signs everyone out.
-- An empty database is filled on the first demo sign-in, and data from an earlier day is rebuilt, so the calendar always has appointments.
-
-Rebuilding deletes everything in the database, so never use demo mode with real data.
 
 ## What is simulated
 
@@ -81,8 +105,9 @@ cd backend
 python -m venv venv
 source venv/bin/activate        # Windows: venv\Scripts\activate
 pip install -r requirements.txt
-cp .env.example .env            # turns on demo mode; add AI keys if you have them
+cp .env.example .env            # add AI keys if you have them
 alembic upgrade head            # create the tables
+python scripts/seed.py          # add the fictional people and records
 uvicorn main:app --reload
 ```
 
@@ -92,9 +117,9 @@ npm ci
 npm run dev
 ```
 
-Open http://localhost:5173 and choose a demo account. The API reference is at http://localhost:8000/docs.
+Open http://localhost:5173 and [sign in](#sign-in). The API reference is at http://localhost:8000/docs.
 
-To use passwords instead, set `DEMO_MODE=false` and run `python scripts/seed.py`, which adds the fictional data and prints the usernames and password. Add `--reset` to start over.
+`python scripts/seed.py --reset` puts the original data back and moves the visits to today. It deletes every change, and refuses to touch a database that holds other people.
 
 ## Settings
 
@@ -107,12 +132,11 @@ The API reads these from the environment or from `backend/.env`. [backend/.env.e
 | `DATABASE_URL` | In production | Postgres address. Empty means a local SQLite file |
 | `CORS_ORIGINS` | In production | Address of the website, so that browsers let it use the API |
 | `CLIENT_IP_HEADER` | Behind a proxy | Header with the visitor's real address, for the sign-in limits |
-| `DEMO_MODE` | No | `true` turns on one-click sign-in and rebuilds the data daily, deleting everything else |
 | `GEMINI_API_KEYS` | For AI | Notes, assistant and follow-up agent. Separate several keys with commas |
 | `GROQ_API_KEY` | For AI | Turns recordings into text |
 | `AI_DAILY_LIMIT`, `AI_DAILY_BUDGET_USD` | No | Most AI requests a day (200) and Gemini's estimated daily cost ($0.50) |
 | `APP_TIMEZONE`, `TOKEN_HOURS` | No | Hospital time (`Asia/Kolkata`) and length of a sign-in (8 hours) |
-| `SEED_PASSWORD` | No | Password of the fictional accounts. Empty means a random one |
+| `SEED_PASSWORD` | No | Password of the fictional accounts, `mediflow-2026` in the example file. Empty means a random one |
 | `WHATSAPP_ENABLED`, `WHATSAPP_WEBHOOK_URL`, `TWILIO_*` | No | WhatsApp messages. Also needs `pip install -r requirements-whatsapp.txt` |
 
 The website has one setting, `VITE_API_URL`: the address of the API, read when it is built. It ends up in the page, so it is not a place for secrets.
@@ -126,7 +150,7 @@ cd frontend && npm run lint && npm test && npm run build
 
 Backend tests use a temporary SQLite database. Set `TEST_DATABASE_URL` to an empty Postgres database with pgvector available to run them there. No test calls a real AI service.
 
-`python scripts/check_live.py <api address>` checks a running demo from the outside. GitHub Actions also builds and starts the API the way the live server does and runs this check on it.
+`python scripts/check_live.py <api address>` checks a running server from the outside. GitHub Actions also builds and starts the API the way the live server does and runs this check on it.
 
 ## Deploy
 
@@ -141,6 +165,7 @@ The API writes one line per request with the time, a request ID, the path, the s
 ## Access rules
 
 - Passwords are hashed with scrypt, and login returns a signed token that lasts 8 hours.
+- Somebody who signs up gets no token until an admin approves the profile. Ten wrong passwords lock a username for five minutes.
 - The server takes the user's identity from the token, never from an ID sent by the browser, and checks the role on every request.
 - A doctor can open only the records of patients with a non-cancelled appointment with them.
 - A unique database index stops two people from booking the same slot.
@@ -151,7 +176,8 @@ The API writes one line per request with the time, a request ID, the path, the s
 - The follow-up agent understands times written like "in three months", "after ten days" or "next week". For other wording, the doctor chooses the date.
 - The assistant can still leave something out or word it badly. The evaluation is small and uses fictional notes.
 - On Google's free tier, Google may use what is sent to improve its products. Use fictional data only.
-- Demo visitors share the same accounts, so they see each other's changes until the next reset.
+- Visitors share the published accounts, so they see each other's changes until the nightly restore. Anyone can also block a published username for a few minutes with wrong passwords.
+- A patient is not told when their profile is approved, because the app sends no email. They have to try again.
 - Signing out clears the token from the browser. There is no server-side revocation or password reset.
 - Speech recognition can invent words when a recording is silent or unclear, so transcripts need checking.
 - WhatsApp support is off by default because it messages real phones.
