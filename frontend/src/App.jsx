@@ -1,5 +1,5 @@
 import { lazy, Suspense, useContext, useState } from "react";
-import { Navigate, Outlet, Route, Routes, useNavigate } from "react-router-dom";
+import { Navigate, Outlet, Route, Routes } from "react-router-dom";
 import {
   CalendarCheck,
   ClipboardList,
@@ -15,8 +15,8 @@ import {
   Users,
 } from "lucide-react";
 
+import AppShell from "./components/AppShell.jsx";
 import DemoBar from "./components/DemoBar.jsx";
-import Sidebar from "./components/Sidebar.jsx";
 import Home from "./pages/Home.jsx";
 import AdminDashboard from "./pages/admin/AdminDashboard.jsx";
 import CreateAccount from "./pages/admin/CreateAccount.jsx";
@@ -40,32 +40,25 @@ import { AppContext } from "./context/AppContext.jsx";
 const SurgePrediction = lazy(() => import("./pages/admin/SurgePrediction.jsx"));
 
 const RoleLayout = ({ items, role }) => {
-  const navigate = useNavigate();
   const { activeRole, signOut } = useContext(AppContext);
+  const [signInAs, setSignInAs] = useState(role);
 
   if (activeRole !== role) {
-    return <Navigate to={`/${activeRole ?? role}${activeRole ? "" : "/login"}`} replace />;
+    return <Navigate to={activeRole ? `/${activeRole}` : `/${signInAs}/login`} replace />;
   }
 
-  const handleRoleChange = (newRole) => {
-    // Each role is a separate account, so switching means signing in again.
+  // Leaving is one step: signing out first and moving on afterwards would land on this role's sign-in.
+  const switchRole = (next) => {
+    setSignInAs(next);
     signOut();
-    navigate(`/${newRole}/login`);
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex">
-      <Sidebar
-        items={items}
-        currentRole={role}
-        onRoleChange={handleRoleChange}
-      />
-      <main className="flex-1 min-w-0 p-4 sm:p-8">
-        <Suspense fallback={<p role="status" className="text-sm text-slate-500">Loading…</p>}>
-          <Outlet />
-        </Suspense>
-      </main>
-    </div>
+    <AppShell items={items} role={role} onSwitch={switchRole}>
+      <Suspense fallback={<p role="status" className="text-sm text-ink-muted">Loading…</p>}>
+        <Outlet />
+      </Suspense>
+    </AppShell>
   );
 };
 
@@ -87,7 +80,7 @@ const patientItems = [
 ];
 
 const App = () => {
-  const { selectedAdmin } = useContext(AppContext);
+  const { demo, selectedAdmin } = useContext(AppContext);
   const [resets, setResets] = useState(0);
   const canCreateAccounts = selectedAdmin?.department === "Administration";
 
@@ -117,7 +110,11 @@ const App = () => {
   }
 
   return (
-    <>
+    // The height of the demo label, so that full-height pages can leave room for it.
+    <div style={{ "--demo-bar": demo.data?.enabled === false ? "0rem" : "2rem" }}>
+    <a href="#content" className="sr-only z-50 rounded-lg bg-white px-4 py-3 font-semibold text-brand focus:not-sr-only focus:fixed focus:left-2 focus:top-2">
+      Skip to content
+    </a>
     <DemoBar onReset={() => setResets((count) => count + 1)} />
     {/* A new key reopens the current screen, so it loads the rebuilt data. */}
     <Routes key={resets}>
@@ -170,7 +167,7 @@ const App = () => {
 
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
-    </>
+    </div>
   );
 };
 

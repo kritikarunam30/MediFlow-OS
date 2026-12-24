@@ -7,6 +7,7 @@ import api, { errorMessage, getDemo, readSession, writeSession } from "../api/in
 import App from "../App.jsx";
 import ErrorBoundary from "../components/ErrorBoundary.jsx";
 import { AppProvider } from "../context/AppContext.jsx";
+import { dateKey, showDay } from "../dates.js";
 
 const doctorSession = { token: "t", role: "doctor", user: { id: 1, name: "Dr. Test", department: "OPD" } };
 const adminSession = (department) => ({ token: "t", role: "admin", user: { id: 1, username: "a", department } });
@@ -307,7 +308,7 @@ describe("follow-up", () => {
     expect(await screen.findByText(/You can finish this by hand/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Approve and book" })).toBeDisabled();
     fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2027-01-04" } });
-    await screen.findByRole("option", { name: "09:00" });
+    await screen.findByRole("option", { name: "9:00 AM" });
     await userEvent.selectOptions(screen.getByLabelText("Time"), "09:00");
     expect(screen.getByRole("button", { name: "Approve and book" })).toBeEnabled();
     await userEvent.click(screen.getByRole("button", { name: "Discard" }));
@@ -317,11 +318,11 @@ describe("follow-up", () => {
 
   it("keeps the draft when the time was taken meanwhile", async () => {
     await start(draft(), { "POST /api/doctor/follow-ups/3/approve": () => { throw httpError(409, "Selected time slot is not available"); } });
-    await screen.findByRole("option", { name: "11:00" });
+    await screen.findByRole("option", { name: "11:00 AM" });
     routes["GET /api/doctor/free-times"] = { free_times: ["09:00"] };
     await userEvent.click(screen.getByRole("button", { name: "Approve and book" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Selected time slot is not available");
-    await waitFor(() => expect(screen.queryByRole("option", { name: "11:00" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("option", { name: "11:00 AM" })).toBeNull());
     expect(screen.getByRole("button", { name: "Approve and book" })).toBeDisabled();
   });
 
@@ -434,5 +435,124 @@ describe("demo mode", () => {
     open("/admin/create-account");
     expect(await screen.findByText(/turned off in the demo/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Create patient" })).toBeDisabled();
+  });
+});
+
+describe("booking", () => {
+  const soon = dateKey(new Date(Date.now() + 5 * 86400000)); // booking is open for three months
+  const visit = { id: 4, doctor_id: 2, doctor: "Dr. Test", department: "OPD", date: "2099-03-02", time: "09:30 AM", complaint: "Cough", status: "Active" };
+  const dashboard = (over) => ({
+    patient: { name: "Asha Test" }, linked_doctor: null, upcoming_appointments: [visit], past_appointments: [],
+    current_medications: [], recent_prescriptions: [], recent_consultations: [], ...over,
+  });
+  const patientSession = { token: "t", role: "patient", user: { id: 7, name: "Asha Test" } };
+  const times = () => Object.fromEntries([["GET /api/patient/available-slots", { available_slots: ["09:00", "16:30"] }]]);
+
+  it("books with labelled fields, then says so and leads to the visits", async () => {
+    writeSession(patientSession);
+    routes = {
+      ...times(),
+      "GET /api/patient/doctors": [{ id: 2, name: "Dr. Test", specialization: "General", department: "OPD" }],
+      "POST /api/patient/book-appointment": {
+        appointment: { doctor_name: "Dr. Test", department: "OPD", date: soon, time: "04:30 PM", complaint: null },
+      },
+    };
+    open("/patient/book");
+    await userEvent.selectOptions(await screen.findByLabelText("Doctor"), "2");
+    fireEvent.change(screen.getByLabelText("Date"), { target: { value: soon } });
+    await userEvent.click(await screen.findByRole("radio", { name: "4:30 PM" }));
+    await userEvent.click(screen.getByRole("button", { name: "Book visit" }));
+    const done = await screen.findByRole("status");
+    expect(done).toHaveTextContent(`${showDay(soon)} at 4:30 PM with Dr. Test, OPD.`);
+    expect(done).toHaveFocus();
+    expect(screen.getByRole("link", { name: "See my visits" })).toHaveAttribute("href", "/patient");
+    expect(sent.find((r) => r.key.startsWith("POST")).body).toMatchObject({ doctor_id: 2, appointment_date: soon, appointment_time: "16:30" });
+  });
+
+  it("asks before cancelling a visit", async () => {
+    writeSession(patientSession);
+    let upcoming = [visit];
+    routes = {
+      "GET /api/patient/dashboard": () => dashboard({ upcoming_appointments: upcoming }),
+      "POST /api/patient/appointments/4/cancel": () => { upcoming = []; return { message: "Cancelled" }; },
+    };
+    open("/patient");
+    const cancel = await screen.findByRole("button", { name: "Cancel visit" });
+    const cancelled = () => sent.some((r) => r.key.endsWith("/cancel"));
+    await userEvent.click(cancel);
+    expect(screen.getByRole("button", { name: "Keep the visit" })).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.getByRole("button", { name: "Cancel visit" })).toHaveFocus();
+    expect(cancelled()).toBe(false);
+
+    await userEvent.click(screen.getByRole("button", { name: "Cancel visit" }));
+    await userEvent.click(screen.getByRole("button", { name: "Yes, cancel it" }));
+    expect(await screen.findByText(/on 2 Mar 2099 is cancelled/)).toBeInTheDocument();
+    expect(cancelled()).toBe(true);
+    expect(await screen.findByText("You have no visits booked.")).toBeInTheDocument();
+  });
+
+  it("offers fresh times when the chosen one was taken meanwhile", async () => {
+    writeSession(patientSession);
+    routes = {
+      ...times(),
+      "GET /api/patient/dashboard": dashboard(),
+      "POST /api/patient/appointments/4/reschedule": () => { throw httpError(409, "Selected time slot is not available"); },
+    };
+    open("/patient");
+    await userEvent.click(await screen.findByRole("button", { name: "Reschedule" }));
+    fireEvent.change(screen.getByLabelText("Date"), { target: { value: soon } });
+    await userEvent.click(await screen.findByRole("radio", { name: "9:00 AM" }));
+    routes["GET /api/patient/available-slots"] = { available_slots: ["16:30"] };
+    await userEvent.click(screen.getByRole("button", { name: "Move visit" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Selected time slot is not available");
+    await waitFor(() => expect(screen.queryByRole("radio", { name: "9:00 AM" })).toBeNull());
+    expect(screen.getByRole("radio", { name: "4:30 PM" })).not.toBeChecked();
+  });
+});
+
+describe("finding your way", () => {
+  const visits = { active_appointments: [{ id: 9, patient_id: 7, patient_name: "Asha Test", patient_age: 40, date: "2099-01-05", time: "10:00 AM" }], completed_appointments: [] };
+
+  it("completes a visit in one step and can undo it", async () => {
+    writeSession(doctorSession);
+    routes = { "GET /api/doctor/appointments-by-status": visits, "PUT /api/doctor/appointment/9/status": {} };
+    open("/doctor");
+    await userEvent.click(await screen.findByRole("button", { name: /^Mark completed: Asha Test/ }));
+    await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    expect(await screen.findByText("Asha Test's visit is open again.")).toBeInTheDocument();
+    expect(sent.filter((r) => r.key.endsWith("/9/status")).map((r) => r.body.status)).toEqual(["Completed", "Scheduled"]);
+  });
+
+  it("starts each page at its heading and names the tab", async () => {
+    writeSession(doctorSession);
+    routes = { "GET /api/doctor/patients": { patients } };
+    open("/doctor");
+    expect(document.title).toBe("Doctor Dashboard | MediFlow OS");
+    await userEvent.click(screen.getByRole("link", { name: "My Patients" }));
+    expect(screen.getByRole("heading", { name: "My patients", level: 1 })).toHaveFocus();
+    expect(document.title).toBe("My patients | MediFlow OS");
+  });
+
+  it("opens the scribe with the patient chosen", async () => {
+    writeSession(doctorSession);
+    routes = { "GET /api/doctor/patients": { patients } };
+    open("/doctor/ai-scribe?patient=7");
+    expect(await screen.findByLabelText("Patient")).toHaveValue("7");
+  });
+
+  it("says that switching role signs you out, and closes with Escape", async () => {
+    writeSession(doctorSession);
+    open("/doctor");
+    const button = screen.getByRole("button", { name: "Switch role" });
+    await userEvent.click(button);
+    expect(screen.getByText("You will be signed out.")).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByText("You will be signed out.")).toBeNull();
+    expect(button).toHaveFocus();
+    await userEvent.click(button);
+    await userEvent.click(screen.getByRole("button", { name: "Sign in as patient" }));
+    expect(await screen.findByRole("heading", { name: "Patient sign in" })).toBeInTheDocument();
+    expect(readSession()).toBeNull();
   });
 });
