@@ -5,9 +5,11 @@ import useLoad from "../hooks/useLoad.js";
 
 export const AppContext = createContext(null);
 
+const loadDemo = () => getDemo();
+
 export const AppProvider = ({ children }) => {
   const [session, setSession] = useState(readSession);
-  const demo = useLoad(getDemo);
+  const demo = useLoad(loadDemo);
 
   const signIn = useCallback((next) => {
     writeSession(next);

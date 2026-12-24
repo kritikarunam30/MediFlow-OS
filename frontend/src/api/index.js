@@ -20,7 +20,10 @@ export const writeSession = (session) => {
   }
 };
 
-const api = axios.create({ baseURL: API_URL, timeout: 60000 });
+// A free host puts the server to sleep when nobody uses it, and waking it takes about a minute.
+const WAKE_SECONDS = import.meta.env.PROD ? 180 : 0;
+
+const api = axios.create({ baseURL: API_URL, timeout: 90000 });
 
 api.interceptors.request.use((config) => {
   const token = readSession()?.token;
@@ -55,7 +58,23 @@ export const errorMessage = (error, fallback = "Something went wrong. Please try
 };
 
 export const login = (username, password) => api.post("/api/auth/login", { username, password });
-export const getDemo = () => api.get("/api/demo");
+
+/** The first request of every visit, so it is the one that finds the server asleep. */
+export const getDemo = async (wakeSeconds = WAKE_SECONDS, pauseMs = 3000) => {
+  const giveUpAt = Date.now() + wakeSeconds * 1000;
+  for (;;) {
+    try {
+      return await api.get("/api/demo");
+    } catch (error) {
+      // No answer, or one from the host instead of our server: it is still starting.
+      const starting = !error.response || [502, 503, 504].includes(error.response.status);
+      if (!starting || Date.now() >= giveUpAt) {
+        throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, pauseMs));
+    }
+  }
+};
 export const demoLogin = (username) => api.post("/api/demo/login", { username });
 export const resetDemo = () => api.post("/api/demo/reset");
 export const signupPatient = (payload) => api.post("/api/auth/signup", payload);
