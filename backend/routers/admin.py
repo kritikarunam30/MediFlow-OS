@@ -92,7 +92,7 @@ def send_chat_message(
 @router.get("/emergency/alerts")
 def get_emergency_alerts():
     """Return mock active emergency alerts for the dashboard"""
-    now = datetime.utcnow().isoformat()
+    now = datetime.utcnow().isoformat() + "Z"  # without the Z, browsers read it as local time
     return {
         "alerts": [
             {

@@ -100,3 +100,8 @@ def test_production_refuses_a_missing_or_short_secret():
         env = {**os.environ, "ENVIRONMENT": "production", "SECRET_KEY": key}
         r = subprocess.run([sys.executable, "-c", "import config"], cwd=BACKEND, env=env, capture_output=True, text=True)
         assert r.returncode != 0 and "SECRET_KEY" in r.stderr
+
+
+def test_emergency_times_say_that_they_are_utc(sign_in):
+    alerts = sign_in("admin.main").get("/api/admin/emergency/alerts").json()["alerts"]
+    assert alerts and all(alert["timestamp"].endswith("Z") for alert in alerts)
