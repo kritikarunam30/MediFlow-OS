@@ -18,7 +18,7 @@ const HealthReport = () => {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="My health report" subtitle={report?.summary.name}>
+      <PageHeader title="My Health Report" subtitle={report?.summary.name}>
         {report && (
           <Button variant="secondary" onClick={() => window.print()} className="print:hidden">
             <Printer aria-hidden="true" className="h-4 w-4" />
@@ -42,7 +42,7 @@ const HealthReport = () => {
             <div className="grid gap-6 lg:grid-cols-2">
               <Section title="Medicines you take now" items={report.current_medications}>{(item) => showDates(item)}</Section>
               <Section title="Diagnoses" items={report.past_diagnoses}>
-                {(item) => <>{item.diagnosis}{item.date && <span className="text-sm text-ink-muted"> since {showDates(item.date)}</span>}</>}
+                {(item) => <>{item.diagnosis}{item.date && <span className="text-sm text-ink-muted">, diagnosed {showDates(item.date)}</span>}</>}
               </Section>
               <Section title="Recent lab results" items={report.recent_lab_results}>
                 {(item) => (

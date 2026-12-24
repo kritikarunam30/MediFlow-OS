@@ -49,7 +49,7 @@ const BookAppointment = () => {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Book a visit" />
+      <PageHeader title="Book a Visit" />
 
       {booked ? (
         <Alert tone="success" focus className="!p-6">

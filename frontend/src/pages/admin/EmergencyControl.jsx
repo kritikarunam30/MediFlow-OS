@@ -135,7 +135,7 @@ export default function EmergencyControl() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Emergency Control" subtitle="Alerts first, then patients at risk and the protocols." />
+      <PageHeader title="Emergency" subtitle="Alerts first, then patients at risk and the protocols." />
       <SampleNotice>
         Everything on this page is sample data. Vitals are generated and scored by fixed rules, and nobody is contacted.
       </SampleNotice>

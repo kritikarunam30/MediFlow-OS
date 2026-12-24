@@ -75,7 +75,7 @@ const doctorItems = [
 
 const patientItems = [
   { to: "/patient", label: "Dashboard", icon: LayoutGrid, end: true },
-  { to: "/patient/book", label: "Book Appointment", icon: CalendarCheck },
+  { to: "/patient/book", label: "Book a Visit", icon: CalendarCheck },
   { to: "/patient/health-report", label: "My Health Report", icon: FileText },
 ];
 
@@ -89,7 +89,7 @@ const App = () => {
     { to: "/admin/queue", label: "Queue", icon: ClipboardList },
     { to: "/admin/surge", label: "Surge Forecast", icon: LineChart },
     { to: "/admin/live-map", label: "Resource Monitoring", icon: Map },
-    { to: "/admin/dept-chat", label: "Dept Chat", icon: MessagesSquare },
+    { to: "/admin/dept-chat", label: "Department Chat", icon: MessagesSquare },
     { to: "/admin/emergency", label: "Emergency", icon: ShieldAlert },
   ];
 

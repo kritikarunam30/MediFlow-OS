@@ -14,7 +14,7 @@ const PatientList = () => {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="My patients" subtitle="Everyone who has an appointment with you, next visit first." />
+      <PageHeader title="My Patients" subtitle="Everyone who has an appointment with you, next visit first." />
       <Card className="!py-2">
         <LoadState loading={loading} error={error} onRetry={reload} hasData={!!data} empty={!!data && patients.length === 0}
           emptyText="No patients yet. They appear here once they book with you.">

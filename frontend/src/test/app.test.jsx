@@ -459,6 +459,9 @@ describe("booking", () => {
     };
     open("/patient/book");
     await userEvent.selectOptions(await screen.findByLabelText("Doctor"), "2");
+    fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2099-01-05" } });
+    expect(screen.getByText(/^Choose a date from today to/)).toBeInTheDocument();
+    expect(sent.some((r) => r.key === "GET /api/patient/available-slots")).toBe(false);
     fireEvent.change(screen.getByLabelText("Date"), { target: { value: soon } });
     await userEvent.click(await screen.findByRole("radio", { name: "4:30 PM" }));
     await userEvent.click(screen.getByRole("button", { name: "Book visit" }));
@@ -530,8 +533,8 @@ describe("finding your way", () => {
     open("/doctor");
     expect(document.title).toBe("Doctor Dashboard | MediFlow OS");
     await userEvent.click(screen.getByRole("link", { name: "My Patients" }));
-    expect(screen.getByRole("heading", { name: "My patients", level: 1 })).toHaveFocus();
-    expect(document.title).toBe("My patients | MediFlow OS");
+    expect(screen.getByRole("heading", { name: "My Patients", level: 1 })).toHaveFocus();
+    expect(document.title).toBe("My Patients | MediFlow OS");
   });
 
   it("opens the scribe with the patient chosen", async () => {
