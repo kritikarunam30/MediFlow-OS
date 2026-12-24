@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 from crud import department as dept_crud, department_chat as chat_crud, queue as queue_crud
 from database.models import QueueEntry
 from mock_data.medicine_inventory import MEDICINE_INVENTORY
+from services import account_service
 
 
 class AdminService:
@@ -20,6 +21,7 @@ class AdminService:
             "avg_wait_time_min": int(avg_wait),
             "patients_waiting": len(queue_entries),
             "departments_on_alert": len(high_congestion_depts),
+            "signups_waiting": account_service.count_waiting(db),
         }
 
     @staticmethod

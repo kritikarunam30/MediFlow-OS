@@ -47,7 +47,12 @@ def authenticate(db: Session, username: str, password: str) -> Account | None:
     account = db.query(Account).filter(Account.username == username.strip().lower()).first()
     # Always do the slow hash, so response time does not reveal which usernames exist.
     matches = verify_password(password, account.password_hash if account else _DUMMY_HASH)
-    return account if account and matches and account.is_active else None
+    if account is None or not matches:
+        return None
+    if account.awaiting_approval:
+        # Only someone with the right password learns this.
+        raise HTTPException(403, "Your profile is waiting for approval by the hospital. Please try again later")
+    return account if account.is_active else None
 
 
 def _password_version(account: Account) -> str:

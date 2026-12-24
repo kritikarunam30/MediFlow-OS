@@ -25,7 +25,7 @@ def api_routes():
 def call(client, method, path):
     return client.request(method, path.replace("{", "").replace("}", "").replace("_id", "").replace(
         "appointment/appointment", "appointment/1").replace("appointments/appointment", "appointments/1").replace("follow-ups/follow_up", "follow-ups/1").replace(
-        "queue/entry", "queue/1").replace("predictions/patient", "predictions/1"))
+        "queue/entry", "queue/1").replace("signups/account", "signups/1").replace("predictions/patient", "predictions/1"))
 
 
 def test_route_list_is_not_empty():

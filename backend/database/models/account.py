@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, CheckConstraint, Column, DateTime, ForeignKey, Integer, String
+from sqlalchemy import Boolean, CheckConstraint, Column, DateTime, ForeignKey, Integer, String, false
 from sqlalchemy.orm import relationship
 
 from database.connection import Base
@@ -24,6 +24,8 @@ class Account(Base):
     password_hash = Column(String(255), nullable=False)
     role = Column(String(20), nullable=False)
     is_active = Column(Boolean, nullable=False, default=True)
+    # Somebody signed up and no admin has decided yet. Such an account is also inactive.
+    awaiting_approval = Column(Boolean, nullable=False, default=False, server_default=false())
     doctor_id = Column(Integer, ForeignKey("doctors.id"), unique=True)
     patient_id = Column(Integer, ForeignKey("patients.id"), unique=True)
     admin_id = Column(Integer, ForeignKey("admin_users.id"), unique=True)

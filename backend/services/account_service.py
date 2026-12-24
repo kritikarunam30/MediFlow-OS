@@ -47,7 +47,7 @@ def age_on(birth, today) -> int:
     return today.year - birth.year - ((today.month, today.day) < (birth.month, birth.day))
 
 
-def create_patient(db: Session, data: NewPatient) -> Account:
+def create_patient(db: Session, data: NewPatient, approved: bool = True) -> Account:
     fields = data.model_dump(exclude={"username", "password"})
     patient = Patient(**fields, age=age_on(data.date_of_birth, clock.today()))
     return _save(
@@ -57,8 +57,57 @@ def create_patient(db: Session, data: NewPatient) -> Account:
             password_hash=hash_password(data.password),
             role="patient",
             patient=patient,
+            is_active=approved,
+            awaiting_approval=not approved,
         ),
     )
+
+
+def _waiting(db: Session, account_id: int | None = None):
+    query = db.query(Account).filter(Account.awaiting_approval.is_(True))
+    return query if account_id is None else query.filter(Account.id == account_id)
+
+
+def count_waiting(db: Session) -> int:
+    return _waiting(db).count()
+
+
+def list_waiting(db: Session) -> list[dict]:
+    """People who signed up, longest wait first."""
+    return [
+        {
+            "id": account.id,
+            "name": account.patient.name,
+            "username": account.username,
+            "date_of_birth": account.patient.date_of_birth.isoformat(),
+            "phone": account.patient.phone,
+            "email": account.patient.email,
+            "requested_at": account.created_at.isoformat() + "Z",
+        }
+        for account in _waiting(db).order_by(Account.created_at, Account.id)
+    ]
+
+
+def approve(db: Session, account_id: int) -> str:
+    # The filter is part of the update, so two admins cannot decide about the same person.
+    changed = _waiting(db, account_id).update({"awaiting_approval": False, "is_active": True}, synchronize_session=False)
+    db.commit()
+    if not changed:
+        raise HTTPException(409, "Another admin has already decided about this profile")
+    return db.get(Account, account_id).patient.name
+
+
+def decline(db: Session, account_id: int) -> str:
+    """Delete the profile. Nobody could use it yet, so it has no visits or notes."""
+    account = _waiting(db, account_id).first()
+    patient = account and account.patient
+    name = patient and patient.name
+    if account is None or not _waiting(db, account_id).delete(synchronize_session=False):
+        db.rollback()
+        raise HTTPException(409, "Another admin has already decided about this profile")
+    db.query(Patient).filter(Patient.id == patient.id).delete(synchronize_session=False)
+    db.commit()
+    return name
 
 
 def create_doctor(db: Session, data: NewDoctor) -> Account:

@@ -5,6 +5,7 @@ import pytest
 
 import rate_limit
 from config import config
+from crud.patient import patient as patient_crud
 from database.models import Account, Patient
 from security import hash_password, verify_password
 from tests.conftest import PASSWORD
@@ -101,12 +102,69 @@ def test_password_is_stored_hashed(db):
     assert verify_password(PASSWORD, stored) and not verify_password("wrong", stored)
 
 
-def test_sign_up_creates_a_working_patient_login(anonymous):
+def log_in(anonymous, password=NEW_PATIENT["password"]):
+    return anonymous.post("/api/auth/login", json={"username": NEW_PATIENT["username"], "password": password})
+
+
+def test_sign_up_works_only_after_an_admin_approves(anonymous, sign_in):
     r = anonymous.post("/api/auth/signup", json=NEW_PATIENT)
-    assert r.status_code == 201
-    headers = {"Authorization": f"Bearer {r.json()['token']}"}
+    assert r.status_code == 201 and "token" not in r.json()
+    r = log_in(anonymous)
+    assert r.status_code == 403 and "waiting for approval" in r.json()["detail"]
+    # A stranger who guesses the username learns nothing about it.
+    assert log_in(anonymous, "wrong-password").json()["detail"] == "Incorrect username or password"
+
+    admin = sign_in("admin.main")
+    assert admin.get("/api/admin/stats").json()["signups_waiting"] == 1
+    [request] = admin.get("/api/admin/signups").json()["signups"]
+    assert (request["name"], request["date_of_birth"]) == ("Test Person", "2000-01-31")
+    assert admin.post(f"/api/admin/signups/{request['id']}/approve").status_code == 200
+
+    headers = {"Authorization": f"Bearer {log_in(anonymous).json()['token']}"}
     report = anonymous.get("/api/patient/health-report", headers=headers).json()
     assert report["summary"]["name"] == "Test Person"
+    assert admin.get("/api/admin/signups").json()["signups"] == []
+
+
+def test_a_declined_sign_up_is_deleted(anonymous, sign_in, db):
+    before = db.query(Patient).count()
+    anonymous.post("/api/auth/signup", json=NEW_PATIENT)
+    admin = sign_in("admin.main")
+    account_id = admin.get("/api/admin/signups").json()["signups"][0]["id"]
+    assert admin.post(f"/api/admin/signups/{account_id}/decline").status_code == 200
+    assert log_in(anonymous).status_code == 401
+    assert db.query(Patient).count() == before
+    for decision in ("approve", "decline"):  # a second admin, a moment later
+        assert admin.post(f"/api/admin/signups/{account_id}/{decision}").status_code == 409
+
+
+def test_a_decision_cannot_touch_accounts_that_are_not_waiting(sign_in, db):
+    lakshmi = db.query(Account).filter_by(username="lakshmi").one().id
+    admin = sign_in("admin.main")
+    assert admin.post(f"/api/admin/signups/{lakshmi}/decline").status_code == 409
+    db.query(Account).filter_by(id=lakshmi).update({"is_active": False})
+    db.commit()
+    assert admin.post(f"/api/admin/signups/{lakshmi}/approve").status_code == 409
+    db.expire_all()
+    assert db.get(Account, lakshmi).is_active is False
+
+
+def test_only_administration_decides_about_sign_ups(sign_in):
+    pharmacy = sign_in("admin.pharmacy")
+    assert pharmacy.get("/api/admin/signups").status_code == 403
+    assert pharmacy.post("/api/admin/signups/1/approve").status_code == 403
+    assert pharmacy.post("/api/admin/signups/1/decline").status_code == 403
+
+
+def test_accounts_made_by_an_admin_need_no_approval(anonymous, sign_in):
+    assert sign_in("admin.main").post("/api/admin/patients", json=NEW_PATIENT).status_code == 201
+    assert log_in(anonymous).status_code == 200
+
+
+def test_whatsapp_does_not_know_a_patient_who_is_waiting(anonymous, db):
+    anonymous.post("/api/auth/signup", json=NEW_PATIENT)
+    assert patient_crud.get_by_phone(db, NEW_PATIENT["phone"]) is None
+    assert patient_crud.get_by_phone(db, "+91 00000 00001").name == "Lakshmi Narayanan"
 
 
 def test_duplicate_username_leaves_no_orphan_patient(anonymous, db):

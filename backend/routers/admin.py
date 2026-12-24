@@ -67,6 +67,22 @@ def create_doctor(payload: NewDoctor, db: Session = Depends(get_db)):
     return {"message": f"Doctor account created for {account.doctor.name}", "username": account.username}
 
 
+@router.get("/signups", dependencies=administration_only)
+def get_signups(db: Session = Depends(get_db)):
+    """Patients who signed up and cannot sign in until somebody approves them"""
+    return {"signups": account_service.list_waiting(db)}
+
+
+@router.post("/signups/{account_id}/approve", dependencies=administration_only)
+def approve_signup(account_id: int, db: Session = Depends(get_db)):
+    return {"message": f"{account_service.approve(db, account_id)} can sign in now"}
+
+
+@router.post("/signups/{account_id}/decline", dependencies=administration_only)
+def decline_signup(account_id: int, db: Session = Depends(get_db)):
+    return {"message": f"The profile of {account_service.decline(db, account_id)} was deleted"}
+
+
 @router.get("/medicine-inventory", dependencies=pharmacy_only)
 def get_medicine_inventory():
     return AdminService.get_medicine_inventory()

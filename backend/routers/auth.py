@@ -28,9 +28,10 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
 
 @router.post("/signup", status_code=201)
 def signup(payload: NewPatient, request: Request, db: Session = Depends(get_db)):
-    """Public sign-up creates patients only. Staff accounts are created by Administration."""
+    """Public sign-up creates patients only, and nobody is signed in before Administration approves."""
     rate_limit.signup_by_ip.hit(rate_limit.client_ip(request))
-    return account_service.session_for(account_service.create_patient(db, payload))
+    account_service.create_patient(db, payload, approved=False)
+    return {"status": "waiting", "message": "An administrator checks every new profile before it can be used"}
 
 
 @router.get("/me")
