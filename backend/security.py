@@ -51,7 +51,7 @@ def authenticate(db: Session, username: str, password: str) -> Account | None:
         return None
     if account.awaiting_approval:
         # Only someone with the right password learns this.
-        raise HTTPException(403, "Your profile is waiting for approval by the hospital. Please try again later")
+        raise HTTPException(403, "Your profile is waiting for approval by the hospital. Please try again later.")
     return account if account.is_active else None
 
 
