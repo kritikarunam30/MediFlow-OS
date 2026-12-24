@@ -56,6 +56,10 @@ ALL_LIMITERS = [login_by_ip, login_by_user, signup_by_ip, demo_by_ip, demo_reset
 
 
 def client_ip(request: Request) -> str:
+    # On a host, the connection comes from its proxy. X-Forwarded-For is no help: visitors can
+    # send their own, and a new made-up address each time would avoid every limit.
+    if config.client_ip_header and (address := request.headers.get(config.client_ip_header)):
+        return address
     return request.client.host if request.client else "unknown"
 
 

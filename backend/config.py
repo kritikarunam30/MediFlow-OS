@@ -58,6 +58,10 @@ class Config:
         if "*" in self.cors_origins:
             raise RuntimeError("CORS_ORIGINS must list exact origins, not '*'")
 
+        # The host's proxy always overwrites this header with the visitor's real address.
+        # Set it only behind such a proxy, or visitors could write it themselves.
+        self.client_ip_header = _clean_env("CLIENT_IP_HEADER") or None
+
         # WhatsApp contacts real phone numbers, so it is off unless explicitly enabled.
         # A public demo must never contact anyone, whatever the other setting says.
         self.demo_mode = (_clean_env("DEMO_MODE") or "").lower() == "true"

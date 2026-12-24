@@ -1,6 +1,8 @@
 import pandas as pd
 import numpy as np
-from datetime import datetime, timedelta
+from datetime import timedelta
+
+import clock
 
 
 def generate_training_data() -> pd.DataFrame:
@@ -19,7 +21,7 @@ def generate_training_data() -> pd.DataFrame:
     rng = np.random.default_rng(42)  # fixed seed: the same forecast on every restart
     # Generate 180 days of historical data (6 months)
     days = 180
-    end_date = datetime.now()
+    end_date = clock.today()  # whole days, or the two tables never join on `ds`
     start_date = end_date - timedelta(days=days)
     
     # Create date range
@@ -87,7 +89,7 @@ def generate_flu_spike_events() -> pd.DataFrame:
     rng = np.random.default_rng(7)
     # Generate date range for 6 months historical data
     days = 180
-    end_date = datetime.now()
+    end_date = clock.today()  # whole days, or the two tables never join on `ds`
     start_date = end_date - timedelta(days=days)
     dates = pd.date_range(start=start_date, end=end_date, freq='D')
     

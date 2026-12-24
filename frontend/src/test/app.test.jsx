@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import api, { errorMessage, readSession, writeSession } from "../api/index.js";
+import api, { errorMessage, getDemo, readSession, writeSession } from "../api/index.js";
 import App from "../App.jsx";
 import { AppProvider } from "../context/AppContext.jsx";
 
@@ -317,6 +317,23 @@ describe("follow-up", () => {
 });
 
 describe("demo mode", () => {
+  it("keeps trying while a sleeping server starts, but not after a real answer", async () => {
+    const answers = [
+      () => { throw new Error("network"); },
+      () => { throw httpError(502, "starting"); },
+      () => DEMO_ON,
+    ];
+    routes = { "GET /api/demo": () => answers.shift()() };
+    expect((await getDemo(5, 1)).data).toEqual(DEMO_ON);
+
+    routes = { "GET /api/demo": () => { throw httpError(429, "slow down"); } };
+    await expect(getDemo(5, 1)).rejects.toThrow("429");
+    expect(sent).toHaveLength(4);
+
+    routes = { "GET /api/demo": () => { throw new Error("network"); } };
+    await expect(getDemo(0.05, 1)).rejects.toThrow("network");
+  });
+
   it("labels the data as fictional and signs in with one click", async () => {
     routes = {
       "GET /api/demo": DEMO_ON,

@@ -1,4 +1,8 @@
-"""The only place that talks to Google Gemini: keys, timeouts, token counts and prices."""
+"""The only place that talks to Google Gemini: keys, timeouts, token counts and prices.
+
+The Google library is imported inside the functions that use it. Loading it takes about half
+of the start-up time, and the server should answer its first visitor before that.
+"""
 
 import json
 import logging
@@ -6,8 +10,6 @@ import threading
 import time
 from dataclasses import dataclass
 
-from google import genai
-from google.genai import types
 from pydantic import BaseModel
 
 from config import config
@@ -23,10 +25,10 @@ EMBEDDING_SIZE = 768
 INPUT_PRICE, OUTPUT_PRICE, EMBEDDING_PRICE = 0.30, 2.50, 0.20
 
 # One retry when Google itself has a short outage. Quota errors are not retried: they move to the next key.
-HTTP_OPTIONS = types.HttpOptions(
-    timeout=30_000,
-    retry_options=types.HttpRetryOptions(attempts=2, initial_delay=1, http_status_codes=[500, 502, 503, 504]),
-)
+HTTP_OPTIONS = {
+    "timeout": 30_000,
+    "retry_options": {"attempts": 2, "initial_delay": 1, "http_status_codes": [500, 502, 503, 504]},
+}
 
 
 @dataclass
@@ -61,6 +63,8 @@ def _usage(response) -> Usage:
 
 class Gemini:
     def __init__(self):
+        from google import genai
+
         self._clients = [genai.Client(api_key=key) for key in config.get_gemini_api_keys()]
         self._paused_until: dict[tuple[int, str], float] = {}
 
@@ -84,6 +88,8 @@ class Gemini:
 
     def generate_json(self, prompt: str, *, system: str | None = None, schema: dict | None = None,
                       max_output_tokens: int = 4096) -> tuple[dict, Usage]:
+        from google.genai import types
+
         response = self._call("generate", lambda client: client.models.generate_content(
             model=MODEL,
             contents=prompt,
@@ -103,6 +109,8 @@ class Gemini:
 
     def embed(self, texts: list[str]) -> tuple[list[list[float]], Usage]:
         """One vector per text. Each text counts separately against the per-minute quota."""
+        from google.genai import types
+
         response = self._call("embed", lambda client: client.models.embed_content(
             model=EMBEDDING_MODEL,
             contents=[types.Content(parts=[types.Part(text=text)]) for text in texts],
@@ -124,6 +132,8 @@ class ToolChat:
     """
 
     def __init__(self, gemini: Gemini, system: str, tools: dict[str, type[BaseModel]], request: str):
+        from google.genai import types
+
         self._gemini = gemini
         self._history = [types.Content(role="user", parts=[types.Part(text=request)])]
         self._config = types.GenerateContentConfig(
@@ -142,6 +152,8 @@ class ToolChat:
 
     def next(self, results: list[tuple[str, dict]] | None = None) -> tuple[list[tuple[str, dict]], Usage]:
         """Send the results of the last calls, and return the calls the model wants next."""
+        from google.genai import types
+
         if results:
             self._history.append(types.Content(role="user", parts=[
                 types.Part.from_function_response(name=name, response=result) for name, result in results

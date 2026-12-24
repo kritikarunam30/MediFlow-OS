@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 import jwt
 import pytest
 
+import rate_limit
 from config import config
 from database.models import Account, Patient
 from security import hash_password, verify_password
@@ -60,6 +61,27 @@ def test_repeated_guessing_is_slowed_down(anonymous):
         for _ in range(11)
     ]
     assert codes == [401] * 10 + [429]
+
+
+def test_a_made_up_address_does_not_avoid_the_limit(anonymous, monkeypatch):
+    def attempts(headers):
+        for limiter in rate_limit.ALL_LIMITERS:
+            limiter.reset()
+        return [
+            anonymous.post(
+                "/api/auth/login", json={"username": f"nobody{i}", "password": "wrong-pass"},
+                headers={"X-Forwarded-For": f"10.0.0.{i}", **headers(i)},
+            ).status_code
+            for i in range(21)
+        ]
+
+    monkeypatch.setattr(config, "client_ip_header", "CF-Connecting-IP")
+    # Cloudflare always replaces its own header, so 21 tries by one visitor carry one address.
+    assert attempts(lambda i: {"CF-Connecting-IP": "203.0.113.7"}) == [401] * 20 + [429]
+    # Without the header, the limit falls back to the connection.
+    assert attempts(lambda i: {}) == [401] * 20 + [429]
+    # Different visitors do not use up each other's attempts.
+    assert attempts(lambda i: {"CF-Connecting-IP": f"203.0.113.{i}"}) == [401] * 21
 
 
 def test_password_is_stored_hashed(db):

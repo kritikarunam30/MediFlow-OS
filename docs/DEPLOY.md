@@ -1,0 +1,75 @@
+# Deploying the demo
+
+The live demo has three parts. [render.yaml](../render.yaml) describes the first two.
+
+| Part | Host | Plan | Cost |
+|---|---|---|---|
+| API (FastAPI) | Render web service, Singapore | Free: 512 MB, 0.1 CPU | $0 |
+| Website (React) | Render static site | Free | $0 |
+| Database (Postgres with pgvector) | Neon, Singapore | Free: 1 GB, 100 compute-hours a month | $0 |
+
+Prices and limits were read on 24 December 2026. Check them again before relying on them: [Render free plan](https://render.com/docs/free), [Render prices](https://render.com/pricing), [Neon prices](https://neon.com/pricing).
+
+The database is not on Render because Render deletes free databases after 30 days.
+
+## Cold starts
+
+Render stops a free API after 15 minutes without visitors. The next visitor waits while it starts, which Render says takes about a minute. The website itself never sleeps: it opens at once, says it is connecting, and shows the demo buttons when the API answers.
+
+The app's own share of that wait was about 40 seconds and is now about 20, measured on a laptop limited to a tenth of a core. The AI libraries and the forecast now load in the background after the API is answering, so the first AI answer or forecast after a wake-up can still be slow.
+
+Before a live demo, open the site five minutes early. To avoid cold starts altogether, change `plan: free` to `plan: 0.5c-512mb` in `render.yaml`. That costs $7 a month, charged by the second, so one week is about $1.60.
+
+Neon also pauses the database after 5 idle minutes. It wakes in under a second.
+
+## Steps
+
+You need the repository on GitHub with `render.yaml` on `main`, and the checks on `main` green.
+
+### 1. Database
+
+1. Sign up at [neon.com](https://neon.com) and create a project. Region: **AWS Asia Pacific (Singapore)**. Postgres version: 16, the one the tests use.
+2. Click **Connect** and turn **Connection pooling** off. The app keeps its own small pool.
+3. Copy the connection string. It contains the password, so paste it only into Render.
+
+### 2. AI keys
+
+Make new keys for the live site, so that you can revoke them without breaking your own computer.
+
+1. Gemini: [aistudio.google.com/apikey](https://aistudio.google.com/apikey). On the free tier Google may use what is sent to improve its products, so the demo must hold fictional data only. If you turn on billing, also set a budget alert.
+2. Groq: [console.groq.com/keys](https://console.groq.com/keys).
+
+### 3. API and website
+
+1. Sign up at [render.com](https://render.com) with GitHub and allow access to this repository only.
+2. Choose **New > Blueprint**, connect the repository and pick the branch `main`.
+3. Render asks for three values: `DATABASE_URL` (from step 1), `GEMINI_API_KEYS` and `GROQ_API_KEY` (from step 2). It creates `SECRET_KEY` itself.
+4. Click **Deploy Blueprint**. The first build takes several minutes, because the forecast library is large.
+5. Look at the two addresses. If Render added letters to a name because it was taken, put the real addresses into `CORS_ORIGINS` and `VITE_API_URL` in `render.yaml` and push that to `main`.
+
+### 4. Check it
+
+```bash
+cd backend
+python scripts/check_live.py https://mediflow-os-api.onrender.com https://mediflow-os.onrender.com --ai
+```
+
+This signs in as every demo role, opens their screens, confirms they are refused the others, books, moves and cancels a visit, and tries the forecast, the microphone connection, the assistant, the follow-up agent and the scribe. `--ai` uses a few AI requests.
+
+## How it works
+
+- **Deploying:** every push to `main` that passes the checks is deployed.
+- **Migrations** run in the build step, once per deploy, because Render's separate migration step needs a paid plan. If a deploy fails after its migration, the old version keeps running on the new tables. Migrations should therefore only add things, or be split over two deploys.
+- **Health checks:** Render asks `/live` every few seconds. It does not touch the database, so the database can still sleep, and a database outage does not restart the API. `/health` also asks the database, for a person or a monitor.
+- **One process:** request limits are kept in memory, so the API must stay a single instance with a single worker.
+- **Visitor addresses:** sign-in limits use the address Cloudflare reports. `X-Forwarded-For` is ignored, because visitors can write anything in it.
+- **Fresh data:** the first demo sign-in fills the empty database, and the data is rebuilt each day somebody uses it.
+
+## If something goes wrong
+
+| What you see | Likely cause |
+|---|---|
+| The build stops at `alembic upgrade head` | The last lines name the problem: `DATABASE_URL` is wrong or missing, or `SECRET_KEY` was removed |
+| The site keeps saying it is connecting | `VITE_API_URL` or `CORS_ORIGINS` does not match the real address |
+| The assistant says it is not set up | `GEMINI_API_KEYS` is empty |
+| A new version is broken | In Render, open the service, then **Events**, and roll back to the previous deploy |

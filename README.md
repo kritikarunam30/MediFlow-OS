@@ -105,6 +105,12 @@ cd frontend && npm run lint && npm test && npm run build
 
 Backend tests use a temporary SQLite database. Set `TEST_DATABASE_URL` to an empty Postgres database with pgvector available to run them there. No test calls a real AI service.
 
+`python scripts/check_live.py <api address>` checks a running demo from the outside. GitHub Actions also builds and starts the API the way the live server does and runs this check on it.
+
+## Deploy
+
+[docs/DEPLOY.md](docs/DEPLOY.md) has the steps, costs and cold-start times for Render and Neon. [render.yaml](render.yaml) holds the configuration.
+
 ## Access rules
 
 - Passwords are hashed with scrypt, and login returns a signed token that lasts 8 hours.

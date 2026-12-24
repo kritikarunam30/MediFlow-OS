@@ -4,7 +4,7 @@ from fastapi.routing import APIRoute
 from database.models import Appointment, Doctor, Patient
 from main import app
 
-PUBLIC = {"/", "/health", "/api/auth/login", "/api/auth/signup", "/api/demo", "/api/demo/login"}
+PUBLIC = {"/", "/live", "/health", "/api/auth/login", "/api/auth/signup", "/api/demo", "/api/demo/login"}
 
 
 def api_routes():
