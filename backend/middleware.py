@@ -35,6 +35,12 @@ def configure_logging() -> None:
     handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s [%(request_id)s] %(name)s: %(message)s"))
     logging.basicConfig(level=logging.INFO, handlers=[handler], force=True)
     logging.getLogger("httpx").setLevel(logging.WARNING)  # one line per call to Google is noise
+    # The web server sets up its own format before it loads the app. Use this one everywhere, and
+    # only one line per request: its own would add the visitor's address and the query.
+    server = logging.getLogger("uvicorn")
+    server.handlers.clear()
+    server.propagate = True
+    logging.getLogger("uvicorn.access").disabled = True
 
 
 class BodyLimit:
@@ -79,7 +85,7 @@ class RequestLog:
             return await self.app(scope, receive, send)
 
         request_id = uuid4().hex[:8]
-        token = _request_id.set(request_id)
+        _request_id.set(request_id)  # every request runs in its own context, so nothing to undo
         started, status = time.monotonic(), None
 
         async def noted_send(message):
@@ -91,14 +97,13 @@ class RequestLog:
 
         try:
             await self.app(scope, receive, noted_send)
-        except Exception:
-            logger.exception("Unexpected error in %s %s", scope["method"], scope["path"])
-            if status is not None:
-                raise  # part of the answer is already on its way, so only cutting it off is honest
-            detail = f"Something went wrong on our side. Please try again. Reference: {request_id}"
-            await JSONResponse({"detail": detail}, 500)(scope, receive, noted_send)
+        except Exception as error:
+            logger.error("Unexpected error in %s %s: %s", scope["method"], scope["path"], type(error).__name__)
+            if status is None:
+                detail = f"Something went wrong on our side. Please try again. Reference: {request_id}"
+                await JSONResponse({"detail": detail}, 500)(scope, receive, noted_send)
+            raise  # the web server logs the details, and cuts off an answer that was half sent
         finally:
             # No query string and no address: neither is needed, and both can be personal.
             logger.info("%s %s %s %.0f ms", scope["method"], scope["path"], status,
                         (time.monotonic() - started) * 1000)
-            _request_id.reset(token)

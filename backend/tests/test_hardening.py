@@ -59,14 +59,14 @@ def broken(monkeypatch):
 
 def test_an_unexpected_error_is_logged_and_explained_without_details(sign_in, broken, caplog):
     broken(RuntimeError("secret inner detail"))
-    client = TestClient(app, headers=sign_in("lakshmi").headers)
+    client = TestClient(app, headers=sign_in("lakshmi").headers, raise_server_exceptions=False)
     with caplog.at_level(logging.INFO):
         r = client.get("/api/patient/doctors", headers=SITE)
     reference = r.headers["x-request-id"]
     assert r.status_code == 500 and "secret" not in r.text
     assert r.json()["detail"].endswith(f"Reference: {reference}")
     assert r.headers["access-control-allow-origin"] == SITE["Origin"]
-    assert any(record.exc_info and "GET /api/patient/doctors" in record.getMessage() for record in caplog.records)
+    assert "Unexpected error in GET /api/patient/doctors: RuntimeError" in caplog.text
 
 
 def test_a_database_outage_is_a_temporary_error(sign_in, broken):
