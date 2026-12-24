@@ -1,0 +1,3 @@
+# Only needed with WHATSAPP_ENABLED=true. The live demo does not use it.
+-r requirements.txt
+twilio==9.10.9
