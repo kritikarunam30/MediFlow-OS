@@ -10,10 +10,13 @@ import time
 from collections import defaultdict, deque
 
 from fastapi import Depends, HTTPException, Request
+from sqlalchemy.orm import Session
 
 from config import config
+from database.connection import get_db
 from database.models import Account
-from security import current_account
+from security import current_account, require_doctor
+from services import ai_usage
 
 
 class RateLimiter:
@@ -56,10 +59,27 @@ def client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
-def count_ai_request(account: Account) -> None:
+def count_ai_request(account: Account, db: Session) -> None:
+    ai_usage.check_budget(db)
     ai_by_user.hit(str(account.id))
     ai_total.hit("all")
 
 
-def limit_ai(account: Account = Depends(current_account)) -> None:
-    count_ai_request(account)
+def ai_unavailable(account: Account, db: Session) -> str | None:
+    """Like `count_ai_request`, but a used-up daily allowance is returned as a message instead
+    of an error, for work the doctor can finish by hand."""
+    ai_by_user.hit(str(account.id))
+    try:
+        ai_usage.check_budget(db)
+        ai_total.hit("all")
+    except HTTPException as error:
+        return error.detail
+    return None
+
+
+def limit_ai(
+    account: Account = Depends(current_account),
+    _doctor=Depends(require_doctor),  # first, or anyone signed in could use up the daily allowance
+    db: Session = Depends(get_db),
+) -> None:
+    count_ai_request(account, db)

@@ -3,6 +3,7 @@
 Only runs when DEMO_MODE is on, because rebuilding deletes everything in the database.
 """
 
+import logging
 import secrets
 import threading
 
@@ -13,8 +14,10 @@ import clock
 from config import config
 from database.models import Account, Patient
 from scripts.seed import clear, seed
-from services import account_service
+from services import account_service, note_index
 from services.predictive_emergency_service import PredictiveEmergencyService
+
+logger = logging.getLogger(__name__)
 
 # The only accounts that can be opened without a password, one per kind of access.
 ACCOUNTS = [
@@ -33,6 +36,7 @@ def _find(db: Session, username: str) -> Account | None:
 
 def _rebuild(db: Session) -> None:
     """Replace all data in one transaction: if anything fails, the old data stays."""
+    vectors = note_index.saved_vectors(db)
     try:
         clear(db)
         # With no SEED_PASSWORD nobody knows the password, so one-click is the only way in.
@@ -41,6 +45,12 @@ def _rebuild(db: Session) -> None:
         db.rollback()
         raise
     PredictiveEmergencyService.reset()
+    try:
+        # The notes are the same text every time, so their old vectors still fit.
+        note_index.sync(db, known=vectors, embed=False)
+    except Exception:
+        logger.exception("Could not restore the note index; it is rebuilt when somebody asks a question")
+        db.rollback()
 
 
 def _refresh_if_needed(db: Session) -> None:

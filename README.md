@@ -10,6 +10,10 @@ This is a demonstration project. It uses fictional data only, makes no claim of 
 
 **Doctors** see a calendar and the records of patients who have an appointment with them, update appointment status, and use the AI Scribe.
 
+**MediFlow Assistant** answers a doctor's question about one patient, such as "What changed since the last visit?" Every statement links to the visit note, test result or medicine it came from. If the records do not contain the answer, it says so. It gives no diagnosis or treatment advice.
+
+**Prepare a follow-up** is a small AI agent. It reads the doctor's latest notes, checks booked visits and free times, and drafts a visit and a message to the patient, showing each step. The doctor can edit, approve or discard the draft. Nothing is booked before approval, and messages are simulated and never sent.
+
 **Admins** manage the waiting queue, chat between departments and view a demand forecast. Creating accounts is limited to the Administration department, and the medicine list to Pharmacy.
 
 **AI Scribe** drafts SOAP notes from typed text, an uploaded audio file or a recording. The recording is transcribed after it is stopped. Notes are saved to the patient's record only after the doctor reviews and approves them. If no AI provider is available, it opens a blank template and says so.
@@ -34,11 +38,39 @@ These screens are labelled in the app:
 
 Department patient counts and wait times come from the seed script.
 
+## How the assistant works
+
+1. The server checks that the patient has an appointment with this doctor. The note search repeats that check inside the database query, so it can return only notes this doctor wrote for this patient.
+2. Medicines, test results, dates and changes between the last two visits come from ordinary database queries. The visit notes are searched by meaning.
+3. Gemini receives only those records, without the patient's name on file, and must name a source for each statement. Text typed inside a note is sent as it is.
+4. The server removes any statement that cites a record it did not send, or that has a number missing from the cited record. This catches invented numbers and sources, not every wrong sentence, so doctors should open the source.
+
+Notes are split by SOAP section and stored as vectors in the same database: pgvector on Postgres, and a small Python comparison on SQLite. Each question first updates that patient's index, and only new or changed text is sent to Gemini. `python scripts/index_notes.py` indexes everyone at once.
+
+Each question is logged with its sources, time and estimated cost. Gemini stops for the day at `AI_DAILY_BUDGET_USD`.
+
+[docs/EVALUATION.md](docs/EVALUATION.md) has the measured results on a fixed set of questions, with every answer. To repeat it with your own key: `python scripts/evaluate_assistant.py --database eval.db --report ../docs/EVALUATION.md`.
+
+## How the follow-up agent works
+
+The model chooses which of four tools to call next: read the latest visits, list booked visits, find free times, or submit a draft. No tool can book, save to the record or send, and none accepts a patient ID. Booking has its own endpoint, which only the doctor's approval calls.
+
+In early tests the model made up dates and advice, so the server checks its work instead of trusting the prompt:
+
+- **Dates:** the model must quote the words in the doctor's plan that say when, such as "in three months". The server checks the quote and works out the date. Without such words, the doctor chooses.
+- **Message:** the server writes the name, date and time. Each extra line needs a quote from the plan, and is refused if it adds other words or numbers, mentions medicines, or repeats a time such as "in two weeks", which counts from the visit and not from the day the patient reads it. The server also checks which parts of the plan no line covers. The model gets one chance to correct its draft. After that, refused lines are left out and gaps are shown to the doctor.
+- **Limits:** 5 model calls and 8 tool calls per run, within the daily spending cap.
+- **Failure:** if the AI is unavailable, the doctor gets a blank draft to finish by hand.
+
+Each run is stored with its steps and the doctor's decision. [docs/EVALUATION_FOLLOW_UP.md](docs/EVALUATION_FOLLOW_UP.md) has the results of live test scenarios.
+
+Most of this could be a fixed sequence of steps. The agent is useful where the next step depends on what the last one found, such as a visit that is already booked.
+
 ## Stack
 
 - Frontend: React 18, React Router, Vite, Tailwind CSS
-- Backend: FastAPI, SQLAlchemy, Alembic; SQLite locally, Postgres supported
-- AI: Google Gemini for notes; Groq Whisper for transcription; Prophet for the forecast
+- Backend: FastAPI, SQLAlchemy, Alembic; SQLite locally, Postgres with pgvector supported
+- AI: Google Gemini for notes, the assistant and embeddings; Groq Whisper for transcription; Prophet for the forecast
 
 ## Run it locally
 
@@ -71,7 +103,7 @@ cd backend && pip install -r requirements-dev.txt && ruff check . && pytest
 cd frontend && npm run lint && npm test && npm run build
 ```
 
-Backend tests use a temporary SQLite database. Set `TEST_DATABASE_URL` to an empty Postgres database to run them there.
+Backend tests use a temporary SQLite database. Set `TEST_DATABASE_URL` to an empty Postgres database with pgvector available to run them there. No test calls a real AI service.
 
 ## Access rules
 
@@ -82,7 +114,10 @@ Backend tests use a temporary SQLite database. Set `TEST_DATABASE_URL` to an emp
 
 ## Known limitations
 
-- Rate limits and the daily AI cap are kept in memory, so they reset on restart and assume one server process.
+- Request limits are kept in memory, so they reset on restart and assume one server process. The daily spending cap is kept in the database. It is an estimate checked before each request, so requests already running can pass it slightly. It does not cover Groq.
+- The follow-up agent understands times written like "in three months", "after ten days" or "next week". For other wording, the doctor chooses the date.
+- The assistant can still leave something out or word it badly. The evaluation is small and uses fictional notes.
+- On Google's free tier, Google may use what is sent to improve its products. Use fictional data only.
 - Demo visitors share the same accounts, so they see each other's changes until the next reset.
 - Signing out clears the token from the browser. There is no server-side revocation or password reset.
 - Speech recognition can invent words when a recording is silent or unclear, so transcripts need checking.

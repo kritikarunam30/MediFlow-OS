@@ -24,7 +24,7 @@ def api_routes():
 
 def call(client, method, path):
     return client.request(method, path.replace("{", "").replace("}", "").replace("_id", "").replace(
-        "appointment/appointment", "appointment/1").replace("appointments/appointment", "appointments/1").replace(
+        "appointment/appointment", "appointment/1").replace("appointments/appointment", "appointments/1").replace("follow-ups/follow_up", "follow-ups/1").replace(
         "queue/entry", "queue/1").replace("predictions/patient", "predictions/1"))
 
 
@@ -63,7 +63,7 @@ def test_patient_cannot_ask_for_someone_else(sign_in, db):
 
 def test_patient_cannot_change_another_patients_appointment(sign_in, db):
     theirs = db.query(Appointment).join(Patient).filter(
-        Patient.name == "Imran Qureshi", Appointment.status == "Scheduled").one()
+        Patient.name == "Harish Patil", Appointment.status == "Scheduled").one()
     client = sign_in("lakshmi")
     assert client.post(f"/api/patient/appointments/{theirs.id}/cancel").status_code == 404
     r = client.post(f"/api/patient/appointments/{theirs.id}/reschedule",

@@ -97,6 +97,17 @@ class ScribeRequest(Body):
     patient_id: int
 
 
+class AskQuestion(Body):
+    question: text(500)
+
+
+class ApproveFollowUp(Body):
+    # Both are left out for a reminder of a visit that is already booked.
+    appointment_date: Optional[date] = None
+    appointment_time: Optional[TimeOfDay] = None
+    note: optional_text(1000) = None
+
+
 class PrescribedMedication(Body):
     name: text(200)
     dosage: optional_text(200) = None

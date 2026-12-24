@@ -11,6 +11,7 @@ tzdata==2026.2
 SQLAlchemy==2.0.49
 alembic==1.18.4
 psycopg[binary]==3.3.10
+pgvector==0.5.1
 
 # AI and forecasting
 google-genai==2.3.0

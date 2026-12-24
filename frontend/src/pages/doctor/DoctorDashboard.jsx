@@ -1,5 +1,6 @@
 import { CalendarCheck, CheckCircle2, ChevronLeft, ChevronRight, Clock, NotebookText, RefreshCw, UserRound } from "lucide-react";
 import { useCallback, useContext, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 
 import {
   getDoctorAppointmentsByStatus,
@@ -242,7 +243,7 @@ const DoctorDashboard = () => {
               <div key={patient.id} className="group rounded-2xl border border-slate-200 p-4 hover:border-cyan-300 hover:shadow-sm transition">
                 <div className="flex items-start justify-between gap-4">
                   <div>
-                    <p className="font-semibold text-slate-900">{patient.name}</p>
+                    <Link to={`/doctor/patients/${patient.id}`} className="font-semibold text-blue-700 hover:underline">{patient.name}</Link>
                     <p className="text-sm text-slate-500">Age {patient.age} • Visits {patient.visit_history}</p>
                     <p className="text-xs text-slate-400 mt-1">Next: {patient.summary?.next_appointment ?? "None scheduled"}</p>
                   </div>

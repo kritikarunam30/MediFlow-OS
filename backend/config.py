@@ -81,6 +81,8 @@ class Config:
 
         # Upper bound on AI requests per day across all users (in-memory).
         self.ai_daily_limit = int(_clean_env("AI_DAILY_LIMIT") or 200)
+        # Gemini spending cap per day in US dollars, counted at paid prices in the database.
+        self.ai_daily_budget_usd = float(_clean_env("AI_DAILY_BUDGET_USD") or 0.50)
     
     def is_gemini_configured(self) -> bool:
         """Check if Gemini API is configured"""

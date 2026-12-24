@@ -1,6 +1,7 @@
 """Doctor-facing data, appointment status and AI-drafted consultation notes."""
 
 import logging
+import time
 from datetime import date, datetime
 from typing import Dict
 
@@ -16,6 +17,8 @@ from database.models import (
     Appointment, Consultation, Doctor, MedicalRecord, Medication, Patient, Prescription, PrescriptionItem,
 )
 from schemas import SaveConsultation
+from services import ai_usage
+from services.gemini import Usage
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +40,15 @@ class DoctorService:
         if not patient:
             raise HTTPException(404, "Patient not found")
         return patient
+
+    @staticmethod
+    def own_consultations(db: Session, doctor_id: int, patient_id: int):
+        """Notes this doctor may read: their own, about a patient they still share an appointment with."""
+        return db.query(Consultation).filter(
+            Consultation.patient_id == patient_id,
+            Consultation.doctor_id == doctor_id,
+            Consultation.patient_id.in_(DoctorService.patient_ids_for(db, doctor_id)),
+        )
 
     @staticmethod
     def _build_patient_summary(db: Session, doctor_id: int):
@@ -216,21 +228,28 @@ class DoctorService:
         return {"doctor": doctor.to_dict(), "patients": patients, "total": len(patients)}
 
     @staticmethod
-    def draft_notes(transcript: str, patient: Patient) -> Dict:
+    def draft_notes(db: Session, doctor: Doctor, patient: Patient, transcript: str) -> Dict:
         """Draft SOAP notes. `mode` tells the screen whether AI wrote them."""
         from services.medical_ai_service import draft_without_ai, get_medical_ai_service
 
         if config.is_gemini_configured():
+            started, usage, status = time.monotonic(), Usage(), "error"
             try:
                 # Only the age is shared with the AI provider, not the name.
-                analysis = get_medical_ai_service().analyze(transcript, patient.age)
+                analysis, usage = get_medical_ai_service().analyze(transcript, patient.age)
+                status = "answered"
                 return {"mode": "ai", "transcript": transcript, **analysis}
             except Exception:
                 logger.exception("AI note drafting failed")
+            finally:
+                ai_usage.record(
+                    db, kind="scribe", doctor_id=doctor.id, patient_id=patient.id, status=status, usage=usage,
+                    latency_ms=round((time.monotonic() - started) * 1000),
+                )
         return {"mode": "unavailable", "transcript": transcript, **draft_without_ai(transcript)}
 
     @staticmethod
-    def draft_notes_from_audio(audio_path: str, patient: Patient) -> Dict:
+    def draft_notes_from_audio(db: Session, doctor: Doctor, patient: Patient, audio_path: str) -> Dict:
         from services.speech_to_text_service import get_speech_service
 
         if not config.is_speech_configured():
@@ -242,7 +261,7 @@ class DoctorService:
             raise HTTPException(502, "The recording could not be transcribed. Try again or type the transcript.")
         if not transcript:
             raise HTTPException(422, "No speech was found in the recording")
-        return DoctorService.draft_notes(transcript, patient)
+        return DoctorService.draft_notes(db, doctor, patient, transcript)
 
     @staticmethod
     def save_consultation(db: Session, doctor: Doctor, payload: SaveConsultation) -> Dict:

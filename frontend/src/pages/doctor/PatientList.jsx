@@ -1,4 +1,5 @@
-import { useContext, useState } from "react";
+import { useContext } from "react";
+import { Link } from "react-router-dom";
 
 import Badge from "../../components/Badge.jsx";
 import LoadState from "../../components/LoadState.jsx";
@@ -9,7 +10,6 @@ import useLoad from "../../hooks/useLoad.js";
 
 const PatientList = () => {
   const { data, error, loading, reload } = useLoad(getDoctorPatients);
-  const [activePatient, setActivePatient] = useState(null);
   const { selectedDoctor } = useContext(AppContext);
   const patients = data?.patients ?? [];
 
@@ -47,12 +47,13 @@ const PatientList = () => {
                     <Badge label={patient.visit_history > 0 ? "Active" : "New"} tone={patient.visit_history > 0 ? "consultation" : "waiting"} />
                   </td>
                   <td className="px-4 py-3">
-                    <button
+                    <Link
+                      to={`/doctor/patients/${patient.id}`}
+                      aria-label={`Open record: ${patient.name}`}
                       className="text-xs font-semibold text-blue-600 hover:text-blue-700"
-                      onClick={() => setActivePatient(patient)}
                     >
-                      View Notes
-                    </button>
+                      Open record
+                    </Link>
                   </td>
                 </tr>
               );
@@ -61,24 +62,6 @@ const PatientList = () => {
         </table>
       </div>
       </LoadState>
-
-      {activePatient && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
-          <div role="dialog" aria-modal="true" aria-label={activePatient.name} className="bg-white rounded-2xl p-6 max-w-md w-full max-h-[90vh] overflow-y-auto">
-            <h3 className="text-lg font-semibold text-slate-900">{activePatient.name}</h3>
-            <p className="text-sm text-slate-500 mt-1">Recent history</p>
-            <p className="text-sm text-slate-600 mt-3">Conditions: {activePatient.existing_conditions?.join(", ") || "None"}</p>
-            <p className="text-sm text-slate-600 mt-2">Current medications: {activePatient.current_medications?.map((med) => med.name).join(", ") || "None"}</p>
-            <p className="text-sm text-slate-600 mt-2 whitespace-pre-line">Latest SOAP note: {activePatient.latest_consultation?.soap_notes ?? "No consultation available"}</p>
-            <button
-              className="mt-6 px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-semibold"
-              onClick={() => setActivePatient(null)}
-            >
-              Close
-            </button>
-          </div>
-        </div>
-      )}
     </div>
   );
 };
