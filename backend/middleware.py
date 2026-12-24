@@ -35,6 +35,7 @@ def configure_logging() -> None:
     handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s [%(request_id)s] %(name)s: %(message)s"))
     logging.basicConfig(level=logging.INFO, handlers=[handler], force=True)
     logging.getLogger("httpx").setLevel(logging.WARNING)  # one line per call to Google is noise
+    logging.getLogger("prophet.plot").setLevel(logging.CRITICAL)  # misses a chart library we do not use
     # The web server sets up its own format before it loads the app. Use this one everywhere, and
     # only one line per request: its own would add the visitor's address and the query.
     server = logging.getLogger("uvicorn")
