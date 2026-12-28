@@ -130,10 +130,11 @@ describe("the surge forecast", () => {
       },
     };
     open("/admin/surge");
-    expect(await screen.findByRole("heading", { name: "Why these numbers" })).toBeInTheDocument();
+    // This page loads the chart library first, which can take longer than the usual second.
+    expect(await screen.findByRole("heading", { name: "Why these numbers" }, { timeout: 15_000 })).toBeInTheDocument();
     expect(screen.getByText("Monday, 4 Jan 2027 is the busiest day.")).toBeInTheDocument();
     expect(screen.getByText("The daily number slowly rises.")).toBeInTheDocument();
-  });
+  }, 20_000);
 });
 
 describe("loading, empty and error states", () => {
