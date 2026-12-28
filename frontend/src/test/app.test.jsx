@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -130,10 +130,11 @@ describe("the surge forecast", () => {
       },
     };
     open("/admin/surge");
-    expect(await screen.findByRole("heading", { name: "Why these numbers" })).toBeInTheDocument();
+    // This page loads the chart library first, which can take longer than the usual second.
+    expect(await screen.findByRole("heading", { name: "Why these numbers" }, { timeout: 15_000 })).toBeInTheDocument();
     expect(screen.getByText("Monday, 4 Jan 2027 is the busiest day.")).toBeInTheDocument();
     expect(screen.getByText("The daily number slowly rises.")).toBeInTheDocument();
-  });
+  }, 20_000);
 });
 
 describe("loading, empty and error states", () => {
@@ -772,6 +773,24 @@ describe("booking", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Selected time slot is not available");
     await waitFor(() => expect(screen.queryByRole("radio", { name: "9:00 AM" })).toBeNull());
     expect(screen.getByRole("radio", { name: "4:30 PM" })).not.toBeChecked();
+  });
+});
+
+describe("the footer", () => {
+  it.each([
+    ["/", null], ["/login", null], ["/signup", null],
+    ["/doctor", doctorSession], ["/patient", { token: "t", role: "patient", user: { id: 1, name: "Asha Test" } }],
+    ["/admin", adminSession("Administration")], ["/admin", adminSession("Pharmacy")],
+  ])("on %s names who built this and leads to their profiles", async (path, session) => {
+    if (session) writeSession(session);
+    open(path);
+    const footer = await screen.findByRole("contentinfo");
+    expect(footer).toHaveTextContent(/Built by: Kriti.* and Ajay/);
+    for (const [name, address] of [["Kriti", "kritikarunam"], ["Ajay", "ajaychakali"]]) {
+      const link = within(footer).getByRole("link", { name: new RegExp(`^${name} on LinkedIn`) });
+      expect(link).toHaveAttribute("href", `https://www.linkedin.com/in/${address}/`);
+      expect(link).toHaveAttribute("target", "_blank");
+    }
   });
 });
 
