@@ -1,3 +1,5 @@
+import { Field, fieldClass } from "./ui.jsx";
+
 const BLOOD_GROUPS = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"];
 
 export const emptyPatient = {
@@ -23,27 +25,25 @@ const FIELDS = [
 ];
 
 /** Patient form fields, shared by public sign-up and the Administration screen. */
-const PatientFields = ({ form, onChange, labelClass, inputClass }) => (
+const PatientFields = ({ form, onChange }) => (
   <>
+    <p className="text-sm text-ink-muted md:col-span-2">Fields marked * are needed.</p>
     {FIELDS.map(({ label, ...input }) => (
-      <label key={input.name} className={labelClass}>
-        {label}
-        <input {...input} value={form[input.name]} onChange={onChange} className={inputClass} />
-      </label>
+      <Field key={input.name} label={input.required ? `${label} *` : label}>
+        <input {...input} value={form[input.name]} onChange={onChange} className={fieldClass} />
+      </Field>
     ))}
-    <label className={labelClass}>
-      Blood group
-      <select name="blood_group" value={form.blood_group} onChange={onChange} className={inputClass}>
+    <Field label="Blood group">
+      <select name="blood_group" value={form.blood_group} onChange={onChange} className={fieldClass}>
         <option value="">Not known</option>
         {BLOOD_GROUPS.map((group) => (
           <option key={group}>{group}</option>
         ))}
       </select>
-    </label>
-    <label className={`${labelClass} md:col-span-2`}>
-      Address
-      <textarea name="address" rows="3" maxLength={500} value={form.address} onChange={onChange} className={inputClass} />
-    </label>
+    </Field>
+    <Field label="Address" className="md:col-span-2">
+      <textarea name="address" rows="3" maxLength={500} value={form.address} onChange={onChange} className={fieldClass} />
+    </Field>
   </>
 );
 

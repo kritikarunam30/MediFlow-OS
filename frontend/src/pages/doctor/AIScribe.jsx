@@ -1,24 +1,26 @@
 import { useEffect, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 
 import {
   errorMessage,
   getDoctorPatients,
   postDoctorScribe,
-  postDoctorScribeAudio,
   readSession,
   saveConsultation,
   scribeSocketUrl,
 } from "../../api/index.js";
 import LoadState from "../../components/LoadState.jsx";
-import Navbar from "../../components/Navbar.jsx";
+import NoteDraft from "../../components/NoteDraft.jsx";
+import PageHeader from "../../components/PageHeader.jsx";
+import PatientPicker from "../../components/PatientPicker.jsx";
+import { Alert, Button, Card, Choice, Field, fieldClass, linkClass } from "../../components/ui.jsx";
+import { showDates } from "../../dates.js";
 import useLoad from "../../hooks/useLoad.js";
 
 const MODES = [
   { id: "text", label: "Text" },
   { id: "record", label: "Record" },
-  { id: "upload", label: "Upload audio" },
 ];
-const MED_FIELDS = ["name", "dosage", "frequency", "duration"];
 
 const formatTime = (seconds) =>
   `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
@@ -27,13 +29,17 @@ const AIScribe = () => {
   const { data, error: loadError, loading, reload } = useLoad(getDoctorPatients);
   const patients = data?.patients ?? [];
 
-  const [patientId, setPatientId] = useState("");
+  // "Write a note" on a patient's record opens this page with the patient already chosen.
+  const [search] = useSearchParams();
+  const [chosen, setPatientId] = useState(search.get("patient") ?? "");
+  const patient = patients.find((person) => String(person.id) === chosen);
+  const patientId = patient ? chosen : "";
   const [mode, setMode] = useState("text");
   const [transcript, setTranscript] = useState("");
   const [draft, setDraft] = useState(null);
   const [busy, setBusy] = useState(null); // what is running, as shown to the doctor
   const [error, setError] = useState(null);
-  const [saved, setSaved] = useState(null);
+  const [saved, setSaved] = useState(null); // { message, changes }
   const [recording, setRecording] = useState("idle"); // idle | recording | paused
   const [seconds, setSeconds] = useState(0);
 
@@ -67,7 +73,13 @@ const AIScribe = () => {
 
   const showDraft = (result) => {
     setTranscript(result.transcript);
-    setDraft({ mode: result.mode, notes: result.notes, medications: result.medications });
+    setDraft((prev) => ({
+      id: (prev?.id ?? 0) + 1, // a new draft starts a new form
+      mode: result.mode,
+      notes: result.notes,
+      medications: result.medications,
+      diagnoses: result.entities?.diagnoses,
+    }));
   };
 
   const run = async (label, action) => {
@@ -85,16 +97,6 @@ const AIScribe = () => {
 
   const generate = (text) =>
     run("Drafting notes…", async () => showDraft((await postDoctorScribe(Number(patientId), text)).data));
-
-  const handleUpload = (event) => {
-    const file = event.target.files[0];
-    event.target.value = "";
-    if (file) {
-      run("Transcribing and drafting notes…", async () =>
-        showDraft((await postDoctorScribeAudio(patientId, file)).data)
-      );
-    }
-  };
 
   const sendRecording = (blob) => {
     setBusy("Transcribing…");
@@ -163,39 +165,19 @@ const AIScribe = () => {
     setRecording("idle");
   };
 
-  const editMedication = (index, field, value) =>
-    setDraft((prev) => ({
-      ...prev,
-      medications: prev.medications.map((item, i) => (i === index ? { ...item, [field]: value } : item)),
-    }));
-
-  const handleSave = () =>
+  const handleSave = (approved) =>
     run("Saving…", async () => {
-      const response = await saveConsultation({
-        patient_id: Number(patientId),
-        soap_notes: draft.notes,
-        transcript,
-        medications: draft.medications
-          .filter((item) => item.name?.trim())
-          .map(({ name, dosage, frequency, duration, instructions }) => ({
-            name,
-            dosage,
-            frequency,
-            duration,
-            instructions,
-          })),
-      });
+      const response = await saveConsultation({ patient_id: Number(patientId), transcript, ...approved });
       reset();
-      setSaved(response.data.message);
+      setSaved(response.data);
+      reload(); // the open visits and the medicines taken now have changed
     });
 
   const locked = !!busy || recording !== "idle";
-  const primary = "px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 disabled:bg-slate-300 disabled:text-slate-600";
-  const secondary = "px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-sm font-semibold hover:bg-slate-50 disabled:opacity-50";
 
   return (
-    <div className="space-y-8">
-      <Navbar title="AI Scribe" subtitle="Consultation Assistant" />
+    <div className="space-y-6">
+      <PageHeader title="AI Scribe" subtitle="Turns a consultation into draft notes. Nothing is saved until you approve it." />
       <LoadState
         loading={loading}
         error={loadError}
@@ -204,174 +186,67 @@ const AIScribe = () => {
         empty={!!data && patients.length === 0}
         emptyText="You have no patients yet. The scribe needs a patient to attach notes to."
       >
-        <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-6">
-          <label className="block text-sm font-semibold text-slate-700">
-            Patient
-            <select
-              value={patientId}
-              disabled={locked}
-              onChange={(event) => {
-                // A draft belongs to one patient, so changing patient clears it.
-                setPatientId(event.target.value);
-                setSaved(null);
-                reset();
-              }}
-              className="mt-2 block w-full max-w-md rounded-xl border border-slate-200 px-3 py-2 text-sm font-normal"
-            >
-              <option value="">Choose a patient</option>
-              {patients.map((patient) => (
-                <option key={patient.id} value={patient.id}>
-                  {patient.name}, age {patient.age}
-                </option>
-              ))}
-            </select>
-          </label>
+        <Card className="space-y-5">
+          <PatientPicker
+            patients={patients}
+            value={patientId}
+            disabled={locked}
+            onChange={(id) => {
+              // The text and the draft belong to one patient, so another patient starts empty.
+              if (patientId) reset();
+              setPatientId(id);
+              setSaved(null);
+            }}
+          />
 
-          <div className="flex flex-wrap gap-2" role="group" aria-label="Input method">
-            {MODES.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                aria-pressed={mode === item.id}
-                disabled={locked}
-                onClick={() => setMode(item.id)}
-                className={mode === item.id ? primary : secondary}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
+          <Choice label="Input method" options={MODES} value={mode} onChange={setMode} disabled={locked} />
 
           {mode === "record" && (
             <div className="flex flex-wrap items-center gap-3">
               {recording === "idle" ? (
-                <button type="button" className={primary} disabled={!patientId || locked} onClick={startRecording}>
-                  Start recording
-                </button>
+                <Button disabled={!patientId || locked} onClick={startRecording}>Start recording</Button>
               ) : (
                 <>
-                  <button type="button" className={secondary} onClick={togglePause}>
-                    {recording === "paused" ? "Resume" : "Pause"}
-                  </button>
-                  <button type="button" className={primary} onClick={stopRecording}>
-                    Stop and transcribe
-                  </button>
-                  <span className="font-mono text-slate-700">{formatTime(seconds)}</span>
+                  <Button onClick={stopRecording}>Stop and transcribe</Button>
+                  <Button variant="secondary" onClick={togglePause}>{recording === "paused" ? "Resume" : "Pause"}</Button>
+                  <span className="font-semibold tabular-nums">{recording === "paused" ? "Paused" : "Recording"} {formatTime(seconds)}</span>
                 </>
               )}
-              <p className="w-full text-xs text-slate-500">The transcript appears after you stop recording.</p>
+              <p className="w-full text-sm text-ink-muted">The transcript appears after you stop recording.</p>
             </div>
-          )}
-
-          {mode === "upload" && (
-            <label className="block text-sm font-semibold text-slate-700">
-              Audio file
-              <input
-                type="file"
-                accept="audio/*"
-                disabled={!patientId || locked}
-                onChange={handleUpload}
-                className="mt-2 block w-full text-sm font-normal text-slate-600"
-              />
-              <span className="text-xs font-normal text-slate-500">WAV, MP3, FLAC, OGG or WebM, up to 10 MB</span>
-            </label>
           )}
 
           {(mode === "text" || transcript) && (
-            <div>
-              <label className="block text-sm font-semibold text-slate-700">
-                Conversation transcript
-                <textarea
-                  className="mt-2 w-full min-h-[160px] border border-slate-200 rounded-xl p-3 text-sm font-normal text-slate-900"
-                  value={transcript}
-                  maxLength={20000}
-                  disabled={locked}
-                  onChange={(event) => setTranscript(event.target.value)}
-                  placeholder="Paste or type a made-up consultation…"
-                />
-              </label>
-              <button
-                type="button"
-                className={`mt-3 ${primary}`}
-                onClick={() => generate(transcript)}
-                disabled={locked || !patientId || !transcript.trim()}
-              >
-                Draft notes
-              </button>
-              {!patientId && <p className="mt-2 text-xs text-slate-500">Choose a patient first.</p>}
-            </div>
+            <Field label="Conversation transcript">
+              <textarea
+                className={`${fieldClass} min-h-40`}
+                value={transcript}
+                maxLength={20000}
+                disabled={locked}
+                onChange={(event) => setTranscript(event.target.value)}
+                placeholder="Paste or type a made-up consultation"
+              />
+            </Field>
           )}
+          {(mode === "text" || transcript) && (
+            <Button onClick={() => generate(transcript)} disabled={locked || !patientId || !transcript.trim()}>Draft notes</Button>
+          )}
+          {!patientId && <p className="text-sm text-ink-muted">Type the patient’s name above and choose them first.</p>}
 
-          {busy && <p role="status" className="text-sm text-slate-600">{busy}</p>}
-          {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>}
-          {saved && <p role="status" className="rounded-xl border border-green-200 bg-green-50 p-3 text-sm text-green-800">{saved}</p>}
-        </div>
+          {busy && <p role="status" className="text-sm text-ink-muted">{busy}</p>}
+          {error && !draft && <Alert tone="error">{error}</Alert>}
+          {saved && (
+            <Alert tone="success" focus>
+              <p className="font-semibold">{saved.message}</p>
+              {saved.changes?.length > 0 && <ul className="mt-1 list-disc pl-5">{saved.changes.map((change) => <li key={change}>{showDates(change)}</li>)}</ul>}
+              {patientId && <Link to={`/doctor/patients/${patientId}`} className={`mt-2 inline-block ${linkClass}`}>Open the record</Link>}
+            </Alert>
+          )}
+        </Card>
 
         {draft && (
-          <div className="mt-8 bg-white border border-slate-200 rounded-2xl p-6 space-y-6">
-            <p
-              className={`rounded-xl border px-4 py-3 text-sm ${
-                draft.mode === "ai" ? "border-blue-200 bg-blue-50 text-blue-900" : "border-amber-300 bg-amber-50 text-amber-900"
-              }`}
-            >
-              {draft.mode === "ai"
-                ? "Drafted by AI and may contain mistakes. Check it against the consultation before saving."
-                : "AI is unavailable, so this is a blank template. Nothing here was generated."}
-            </p>
-
-            <label className="block text-lg font-semibold text-slate-900">
-              SOAP notes
-              <textarea
-                className="mt-3 w-full min-h-[260px] text-sm font-normal text-slate-700 border border-slate-200 rounded-xl p-3"
-                value={draft.notes}
-                onChange={(event) => setDraft({ ...draft, notes: event.target.value })}
-              />
-            </label>
-
-            <div>
-              <h3 className="text-lg font-semibold text-slate-900">Medicines mentioned</h3>
-              {draft.medications.length === 0 && <p className="mt-2 text-sm text-slate-500">None found in the transcript.</p>}
-              <div className="mt-3 space-y-3">
-                {draft.medications.map((item, index) => (
-                  <div key={index} className="grid gap-2 rounded-xl border border-slate-200 p-3 sm:grid-cols-2 xl:grid-cols-5">
-                    {MED_FIELDS.map((field) => (
-                      <label key={field} className="text-xs capitalize text-slate-500">
-                        {field}
-                        <input
-                          value={item[field] ?? ""}
-                          onChange={(event) => editMedication(index, field, event.target.value)}
-                          className="mt-1 w-full rounded-lg border border-slate-200 px-2 py-1.5 text-sm text-slate-900"
-                        />
-                      </label>
-                    ))}
-                    <button
-                      type="button"
-                      className={`${secondary} self-end`}
-                      onClick={() => setDraft({ ...draft, medications: draft.medications.filter((_, i) => i !== index) })}
-                    >
-                      Remove
-                    </button>
-                  </div>
-                ))}
-              </div>
-              <button
-                type="button"
-                className={`mt-3 ${secondary}`}
-                onClick={() => setDraft({ ...draft, medications: [...draft.medications, { name: "" }] })}
-              >
-                Add medicine
-              </button>
-            </div>
-
-            <div className="flex flex-wrap gap-3 border-t border-slate-200 pt-4">
-              <button type="button" className={primary} disabled={locked || !draft.notes.trim()} onClick={handleSave}>
-                Approve and save to record
-              </button>
-              <button type="button" className={secondary} disabled={locked} onClick={reset}>
-                Discard
-              </button>
-            </div>
-          </div>
+          <NoteDraft key={draft.id} draft={draft} patient={patient} visitId={search.get("visit")} locked={locked} error={error}
+            onSave={handleSave} onDiscard={reset} />
         )}
       </LoadState>
     </div>

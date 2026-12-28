@@ -14,6 +14,7 @@ from database.models import (
     Appointment, Consultation, Doctor, LabResult, MedicalRecord, Medication,
     Patient, Prescription, Vaccination,
 )
+from services import queue_service
 
 SLOT_TAKEN = "Selected time slot is not available"
 
@@ -165,7 +166,7 @@ class PatientService:
         
         lab_results = db.query(LabResult).filter(
             LabResult.patient_id == patient.id
-        ).order_by(LabResult.test_date.desc()).limit(10).all()
+        ).order_by(LabResult.test_date.desc(), LabResult.id.desc()).limit(60).all()
         
         vaccinations = db.query(Vaccination).filter(
             Vaccination.patient_id == patient.id
@@ -178,7 +179,7 @@ class PatientService:
                 "blood_group": patient.blood_group,
                 "allergies": patient.allergies,
             },
-            "current_medications": [f"{m.medication_name} {m.dosage}" for m in medications],
+            "current_medications": [" ".join(filter(None, [m.medication_name, m.dosage])) for m in medications],
             "past_diagnoses": [
                 {
                     "diagnosis": d.diagnosis,
@@ -187,11 +188,12 @@ class PatientService:
                 }
                 for d in diagnoses
             ],
-            "recent_lab_results": [
+            "lab_results": [
                 {
-                    "test": r.test_name,
-                    "value": f"{r.value or ''} {r.unit or ''}".strip(),
-                    "date": r.test_date.isoformat() if r.test_date else None
+                    "name": r.test_name,
+                    "value": r.value,
+                    "unit": r.unit,
+                    "date": r.test_date.isoformat() if r.test_date else None,
                 } for r in lab_results
             ],
             "vaccinations": [
@@ -331,6 +333,7 @@ class PatientService:
     @staticmethod
     def cancel_appointment(db: Session, patient: Patient, appointment_id: int) -> Dict:
         PatientService._own_future_appointment(db, patient, appointment_id)
+        queue_service.leave(db, appointment_id)
         updated = appt_crud.cancel_appointment(db, appointment_id)
         return {
             "message": "Appointment cancelled successfully",
@@ -349,6 +352,7 @@ class PatientService:
         )
         if appointment_time not in free:
             raise HTTPException(409, SLOT_TAKEN)
+        queue_service.leave(db, appointment_id)
         try:
             updated = appt_crud.reschedule_appointment(db, appointment_id, scheduled)
         except IntegrityError:

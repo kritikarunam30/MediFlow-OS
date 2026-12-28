@@ -22,7 +22,7 @@ import clock
 from config import config
 from database.connection import SessionLocal
 from database.models import Appointment, Consultation, Doctor, FollowUp, Medication, Patient
-from services import ai_usage, note_index
+from services import access_log, ai_usage, note_index
 from services.assistant_service import NUMBER_WORDS, numbers_in
 from services.doctor_service import DoctorService
 from services.gemini import Usage, get_gemini
@@ -470,6 +470,7 @@ def approve(db: Session, doctor: Doctor, follow_up_id: int, day: date | None, at
     parts = message_parts(patient.name, doctor.name, reminder)
     message = "\n\n".join(filter(None, [parts["before"].replace("{time}", show_time(when)), note, parts["after"]]))
     _decide(db, follow_up, status="approved", scheduled_time=when, message=message)
+    access_log.add(db, doctor, patient, access_log.APPROVED)
     if reminder:
         db.commit()
     else:

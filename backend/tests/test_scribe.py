@@ -78,18 +78,6 @@ def test_reviewed_notes_are_saved_to_the_patient(sign_in, lakshmi):
     assert data["recent_prescriptions"][0]["medications"][0]["medication"] == "Amlodipine"
 
 
-def test_audio_upload_limits(sign_in, lakshmi):
-    doctor = sign_in("dr.meera")
-
-    def upload(content, kind):
-        return doctor.post("/api/doctor/scribe/audio", data={"patient_id": lakshmi},
-                           files={"audio": ("a", content, kind)}).status_code
-
-    assert upload(b"x", "application/x-msdownload") == 415
-    assert upload(b"x" * (10 * 1024 * 1024 + 1), "audio/wav") == 413
-    assert upload(b"x", "audio/webm;codecs=opus") == 503  # accepted, but no provider in tests
-
-
 def test_ai_requests_are_rate_limited(sign_in, lakshmi):
     doctor = sign_in("dr.meera")
     body = {"patient_id": lakshmi, "transcript": "Hello"}
@@ -180,3 +168,17 @@ def test_a_short_google_outage_is_retried_once(monkeypatch):
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_a_recording_that_is_too_long_is_refused(anonymous, sign_in, monkeypatch):
+    import routers.websocket_scribe as module
+
+    monkeypatch.setattr(config, "groq_api_key", "fake")
+    monkeypatch.setattr(module, "MAX_AUDIO_BYTES", 4)
+    token = sign_in("dr.meera").headers["Authorization"].split()[1]
+    with anonymous.websocket_connect("/api/ws/scribe") as ws:
+        ws.send_json({"token": token})
+        assert ws.receive_json()["type"] == "ready"
+        ws.send_bytes(b"abc")
+        ws.send_bytes(b"de")
+        assert "too long" in ws.receive_json()["message"]

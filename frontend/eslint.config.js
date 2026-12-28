@@ -21,4 +21,5 @@ export default [
       "react/jsx-key": "error",
     },
   },
+  { files: ["playwright.config.js"], languageOptions: { globals: globals.node } },
 ];

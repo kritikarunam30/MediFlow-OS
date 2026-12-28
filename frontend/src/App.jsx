@@ -1,9 +1,10 @@
-import { lazy, Suspense, useContext, useState } from "react";
-import { Navigate, Outlet, Route, Routes, useNavigate } from "react-router-dom";
+import { lazy, Suspense, useContext } from "react";
+import { Navigate, Outlet, Route, Routes } from "react-router-dom";
 import {
   CalendarCheck,
   ClipboardList,
   FileText,
+  History,
   LayoutGrid,
   LineChart,
   Map,
@@ -11,16 +12,19 @@ import {
   Pill,
   ShieldAlert,
   Stethoscope,
+  UserCheck,
   UserPlus,
   Users,
 } from "lucide-react";
 
-import DemoBar from "./components/DemoBar.jsx";
-import Sidebar from "./components/Sidebar.jsx";
+import AppShell from "./components/AppShell.jsx";
 import Home from "./pages/Home.jsx";
+import AccessLog from "./pages/admin/AccessLog.jsx";
 import AdminDashboard from "./pages/admin/AdminDashboard.jsx";
+import Approvals from "./pages/admin/Approvals.jsx";
 import CreateAccount from "./pages/admin/CreateAccount.jsx";
 import MedicineInventory from "./pages/admin/MedicineInventory.jsx";
+import PharmacyDashboard from "./pages/admin/PharmacyDashboard.jsx";
 import QueueManager from "./pages/admin/QueueManager.jsx";
 import LiveMap from "./pages/admin/LiveMap.jsx";
 import DeptChat from "./pages/admin/DeptChat.jsx";
@@ -33,45 +37,35 @@ import PatientDashboard from "./pages/patient/PatientDashboard.jsx";
 import BookAppointment from "./pages/patient/BookAppointment.jsx";
 import HealthReport from "./pages/patient/HealthReport.jsx";
 import Login from "./pages/Login.jsx";
-import PatientSignup from "./pages/patient/PatientSignup.jsx";
+import Signup from "./pages/Signup.jsx";
 import { AppContext } from "./context/AppContext.jsx";
 
 // The chart library is large, so only visitors to this page download it.
 const SurgePrediction = lazy(() => import("./pages/admin/SurgePrediction.jsx"));
 
 const RoleLayout = ({ items, role }) => {
-  const navigate = useNavigate();
-  const { activeRole, signOut } = useContext(AppContext);
+  const { activeRole } = useContext(AppContext);
 
   if (activeRole !== role) {
-    return <Navigate to={`/${activeRole ?? role}${activeRole ? "" : "/login"}`} replace />;
+    return <Navigate to={activeRole ? `/${activeRole}` : "/login"} replace />;
   }
 
-  const handleRoleChange = (newRole) => {
-    // Each role is a separate account, so switching means signing in again.
-    signOut();
-    navigate(`/${newRole}/login`);
-  };
-
   return (
-    <div className="min-h-screen bg-slate-50 flex">
-      <Sidebar
-        items={items}
-        currentRole={role}
-        onRoleChange={handleRoleChange}
-      />
-      <main className="flex-1 min-w-0 p-4 sm:p-8">
-        <Suspense fallback={<p role="status" className="text-sm text-slate-500">Loading…</p>}>
-          <Outlet />
-        </Suspense>
-      </main>
-    </div>
+    <AppShell items={items} role={role}>
+      <Suspense fallback={<p role="status" className="text-sm text-ink-muted">Loading…</p>}>
+        <Outlet />
+      </Suspense>
+    </AppShell>
   );
 };
 
-const DepartmentRoute = ({ department, children }) => {
+// The departments that run the hospital. Pharmacy looks after medicines, so it has its own pages.
+const OPERATIONS = ["Administration", "General Ward", "Radiology"];
+
+/** Only hides pages. The server refuses the data behind them as well. */
+const DepartmentRoute = ({ departments }) => {
   const { selectedAdmin } = useContext(AppContext);
-  return selectedAdmin?.department === department ? children : <Navigate to="/admin" replace />;
+  return departments.includes(selectedAdmin?.department) ? <Outlet /> : <Navigate to="/admin" replace />;
 };
 
 const doctorItems = [
@@ -82,71 +76,64 @@ const doctorItems = [
 
 const patientItems = [
   { to: "/patient", label: "Dashboard", icon: LayoutGrid, end: true },
-  { to: "/patient/book", label: "Book Appointment", icon: CalendarCheck },
+  { to: "/patient/book", label: "Book a Visit", icon: CalendarCheck },
   { to: "/patient/health-report", label: "My Health Report", icon: FileText },
 ];
 
 const App = () => {
   const { selectedAdmin } = useContext(AppContext);
-  const [resets, setResets] = useState(0);
-  const canCreateAccounts = selectedAdmin?.department === "Administration";
+  const department = selectedAdmin?.department;
+  const isPharmacy = department === "Pharmacy";
+  const runsHospital = OPERATIONS.includes(department);
 
   const adminItems = [
     { to: "/admin", label: "Dashboard", icon: LayoutGrid, end: true },
-    { to: "/admin/queue", label: "Queue", icon: ClipboardList },
-    { to: "/admin/surge", label: "Surge Forecast", icon: LineChart },
-    { to: "/admin/live-map", label: "Resource Monitoring", icon: Map },
-    { to: "/admin/dept-chat", label: "Dept Chat", icon: MessagesSquare },
-    { to: "/admin/emergency", label: "Emergency", icon: ShieldAlert },
+    ...(department === "Administration" ? [
+      { to: "/admin/approvals", label: "Approvals", icon: UserCheck },
+      { to: "/admin/create-account", label: "Create Account", icon: UserPlus },
+      { to: "/admin/access-log", label: "Access Log", icon: History },
+    ] : []),
+    ...(isPharmacy ? [{ to: "/admin/medicine-inventory", label: "Medicine Inventory", icon: Pill }] : []),
+    ...(runsHospital ? [
+      { to: "/admin/queue", label: "Queue", icon: ClipboardList },
+      { to: "/admin/surge", label: "Surge Forecast", icon: LineChart },
+      { to: "/admin/live-map", label: "Resource Monitoring", icon: Map },
+    ] : []),
+    { to: "/admin/dept-chat", label: "Department Chat", icon: MessagesSquare },
+    ...(runsHospital ? [{ to: "/admin/emergency", label: "Emergency", icon: ShieldAlert }] : []),
   ];
-
-  if (canCreateAccounts) {
-    adminItems.splice(1, 0, {
-      to: "/admin/create-account",
-      label: "Create Account",
-      icon: UserPlus,
-    });
-  }
-
-  if (selectedAdmin?.department === "Pharmacy") {
-    adminItems.splice(2, 0, {
-      to: "/admin/medicine-inventory",
-      label: "Medicine Inventory",
-      icon: Pill,
-    });
-  }
 
   return (
     <>
-    <DemoBar onReset={() => setResets((count) => count + 1)} />
-    {/* A new key reopens the current screen, so it loads the rebuilt data. */}
-    <Routes key={resets}>
+    <a href="#content" className="sr-only z-50 rounded-lg bg-white px-4 py-3 font-semibold text-brand focus:not-sr-only focus:fixed focus:left-2 focus:top-2">
+      Skip to content
+    </a>
+    <Routes>
       <Route path="/" element={<Home />} />
 
-      <Route path="/admin/login" element={<Login key="admin" role="admin" />} />
-      <Route path="/doctor/login" element={<Login key="doctor" role="doctor" />} />
-      <Route path="/patient/login" element={<Login key="patient" role="patient" />} />
-      <Route path="/patient/signup" element={<PatientSignup />} />
+      <Route path="/login" element={<Login />} />
+      <Route path="/signup" element={<Signup />} />
 
       <Route
         path="/admin"
         element={<RoleLayout items={adminItems} role="admin" />}
       >
-        <Route index element={<AdminDashboard />} />
-        <Route
-          path="create-account"
-          element={
-            <DepartmentRoute department="Administration">
-              <CreateAccount />
-            </DepartmentRoute>
-          }
-        />
-        <Route path="medicine-inventory" element={<DepartmentRoute department="Pharmacy"><MedicineInventory /></DepartmentRoute>} />
-        <Route path="queue" element={<QueueManager />} />
-        <Route path="surge" element={<SurgePrediction />} />
-        <Route path="live-map" element={<LiveMap />} />
+        <Route index element={isPharmacy ? <PharmacyDashboard /> : <AdminDashboard />} />
         <Route path="dept-chat" element={<DeptChat />} />
-        <Route path="emergency" element={<EmergencyControl />} />
+        <Route element={<DepartmentRoute departments={["Administration"]} />}>
+          <Route path="approvals" element={<Approvals />} />
+          <Route path="create-account" element={<CreateAccount />} />
+          <Route path="access-log" element={<AccessLog />} />
+        </Route>
+        <Route element={<DepartmentRoute departments={["Pharmacy"]} />}>
+          <Route path="medicine-inventory" element={<MedicineInventory />} />
+        </Route>
+        <Route element={<DepartmentRoute departments={OPERATIONS} />}>
+          <Route path="queue" element={<QueueManager />} />
+          <Route path="surge" element={<SurgePrediction />} />
+          <Route path="live-map" element={<LiveMap />} />
+          <Route path="emergency" element={<EmergencyControl />} />
+        </Route>
       </Route>
 
       <Route

@@ -1,30 +1,25 @@
 """Doctor endpoints. The doctor is always the signed-in one."""
 
-import os
-import tempfile
 from datetime import date
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from database.connection import get_db
 from database.models import Account, Doctor
 from rate_limit import ai_unavailable, limit_ai
-from schemas import ApproveFollowUp, AppointmentStatusUpdate, AskQuestion, SaveConsultation, ScribeRequest
+from schemas import (
+    ApproveFollowUp, AppointmentStatusUpdate, AskQuestion, CheckMedicines, SaveConsultation, ScribeRequest,
+)
 from security import current_account, require_doctor
-from services import assistant_service, follow_up_service, patient_record
+from services import (
+    access_log, allergy_check, assistant_service, consultation_service, follow_up_service, patient_record,
+)
 from services.doctor_service import DoctorService
 from services.patient_service import PatientService
-from services.speech_to_text_service import MAX_AUDIO_BYTES
 
 router = APIRouter()
-
-AUDIO_TYPES = {
-    "audio/wav": ".wav", "audio/x-wav": ".wav", "audio/wave": ".wav", "audio/mpeg": ".mp3",
-    "audio/mp3": ".mp3", "audio/flac": ".flac", "audio/x-flac": ".flac", "audio/ogg": ".ogg",
-    "audio/webm": ".webm",
-}
 
 
 @router.get("/dashboard")
@@ -40,10 +35,21 @@ def get_doctor_patients(doctor: Doctor = Depends(require_doctor), db: Session = 
 @router.get("/patients/{patient_id}/record")
 def get_patient_record(patient_id: int, doctor: Doctor = Depends(require_doctor), db: Session = Depends(get_db)):
     patient = DoctorService.get_own_patient(db, doctor, patient_id)
+    access_log.opened(db, doctor, patient)
     return {
         **patient_record.load(db, doctor, patient),
         "follow_ups": follow_up_service.approved_for(db, doctor, patient),
     }
+
+
+@router.post("/patients/{patient_id}/allergy-check")
+def check_medicines(
+    patient_id: int, payload: CheckMedicines, doctor: Doctor = Depends(require_doctor), db: Session = Depends(get_db)
+):
+    """Warn while the doctor is still writing. Saving the note runs the same check again."""
+    patient = DoctorService.get_own_patient(db, doctor, patient_id)
+    found = {name: allergy_check.warning(patient.allergies, name) for name in payload.names}
+    return {"warnings": [{"name": name, "text": text} for name, text in found.items() if text]}
 
 
 @router.post("/patients/{patient_id}/ask", dependencies=[Depends(limit_ai)])
@@ -51,6 +57,8 @@ def ask_about_patient(
     patient_id: int, payload: AskQuestion, doctor: Doctor = Depends(require_doctor), db: Session = Depends(get_db)
 ):
     """Answer a question from this patient's records, citing them. Reads only; changes nothing."""
+    patient = DoctorService.get_own_patient(db, doctor, patient_id)
+    access_log.record(db, doctor, patient, access_log.ASKED)
     return assistant_service.ask(db, doctor, patient_id, payload.question)
 
 
@@ -62,7 +70,8 @@ def prepare_follow_up(
     db: Session = Depends(get_db),
 ):
     """Draft a follow-up and stream each step as a line of JSON. Books and sends nothing."""
-    DoctorService.get_own_patient(db, doctor, patient_id)
+    patient = DoctorService.get_own_patient(db, doctor, patient_id)
+    access_log.record(db, doctor, patient, access_log.PREPARED)
     events = follow_up_service.prepare(doctor.id, patient_id, ai_unavailable(account, db))
     return StreamingResponse(
         follow_up_service.as_lines(events), media_type="application/x-ndjson",
@@ -99,37 +108,12 @@ def post_doctor_scribe(
     return DoctorService.draft_notes(db, doctor, patient, payload.transcript)
 
 
-@router.post("/scribe/audio", dependencies=[Depends(limit_ai)])
-def post_doctor_scribe_audio(
-    audio: UploadFile = File(...),
-    patient_id: int = Form(...),
-    doctor: Doctor = Depends(require_doctor),
-    db: Session = Depends(get_db),
-):
-    """Transcribe a recording, then draft notes from it."""
-    patient = DoctorService.get_own_patient(db, doctor, patient_id)
-    content_type = (audio.content_type or "").split(";")[0].strip().lower()
-    if content_type not in AUDIO_TYPES:
-        raise HTTPException(415, "Upload a WAV, MP3, FLAC, OGG or WebM file")
-    content = audio.file.read(MAX_AUDIO_BYTES + 1)
-    if len(content) > MAX_AUDIO_BYTES:
-        raise HTTPException(413, "Audio files must be 10 MB or smaller")
-
-    # The suffix comes from our own table, never from the uploaded filename.
-    with tempfile.NamedTemporaryFile(delete=False, suffix=AUDIO_TYPES[content_type]) as temp_file:
-        temp_file.write(content)
-    try:
-        return DoctorService.draft_notes_from_audio(db, doctor, patient, temp_file.name)
-    finally:
-        os.unlink(temp_file.name)
-
-
 @router.post("/consultations", status_code=201)
 def save_consultation(
     payload: SaveConsultation, doctor: Doctor = Depends(require_doctor), db: Session = Depends(get_db)
 ):
-    """Save notes the doctor has reviewed and approved."""
-    return DoctorService.save_consultation(db, doctor, payload)
+    """Save notes the doctor has reviewed and approved, and update the record with them."""
+    return consultation_service.save(db, doctor, payload)
 
 
 @router.put("/appointment/{appointment_id}/status")

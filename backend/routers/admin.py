@@ -1,54 +1,66 @@
 """Admin endpoints. Every one needs an admin; some need a particular department."""
 
 from datetime import datetime
+from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from database.connection import get_db
 from database.models import AdminUser
-from schemas import ChatMessage, NewDoctor, NewPatient, SurgeForecastRequest
-from security import not_in_demo, require_admin
-from services import account_service
+from schemas import ChatMessage, CheckIn, NewDoctor, NewPatient, SurgeForecastRequest
+from security import require_admin
+from services import access_log, account_service, queue_service
 from services.admin_service import AdminService
 from services.predictive_emergency_service import PredictiveEmergencyService
 
 # The router-level check means a new endpoint added here is protected by default.
 router = APIRouter(dependencies=[Depends(require_admin())])
 
-# Accounts made by a demo visitor would escape the limits on demo sessions.
-create_accounts = [Depends(require_admin("Administration")), Depends(not_in_demo)]
+administration_only = [Depends(require_admin("Administration"))]
+SearchText = Annotated[str | None, Query(max_length=120)]
 pharmacy_only = [Depends(require_admin("Pharmacy"))]
 
+# Running the hospital: queue, forecast, department load and emergencies. Pharmacy looks after medicines,
+# so it is left out. An endpoint added to this router is protected the same way.
+operations = APIRouter(dependencies=[Depends(require_admin("Administration", "General Ward", "Radiology"))])
 
-@router.get("/stats")
+
+@operations.get("/stats")
 def get_admin_stats(db: Session = Depends(get_db)):
     return AdminService.get_admin_stats(db)
 
 
-@router.get("/queue")
+@operations.get("/queue")
 def get_queue(db: Session = Depends(get_db)):
-    return AdminService.get_queue(db)
+    """People waiting now, and today's visits that can check in"""
+    return queue_service.overview(db)
 
 
-@router.post("/queue/{entry_id}/done")
+@operations.post("/queue/check-in", status_code=201)
+def check_in(payload: CheckIn, db: Session = Depends(get_db)):
+    return queue_service.check_in(db, payload.appointment_id)
+
+
+@operations.post("/queue/{entry_id}/done")
 def mark_queue_entry_done(entry_id: int, db: Session = Depends(get_db)):
-    return AdminService.mark_queue_entry_done(db, entry_id)
+    return queue_service.mark_done(db, entry_id)
 
 
-@router.get("/surge-forecast")
+@operations.get("/surge-forecast")
 def get_surge_forecast():
     return AdminService.get_surge_forecast()
 
 
-@router.post("/surge-forecast/custom")
+@operations.post("/surge-forecast/custom")
 def get_surge_forecast_custom(payload: SurgeForecastRequest):
     return AdminService.get_surge_forecast(payload.days)
 
 
-@router.get("/live-map")
+@operations.get("/live-map")
 def get_live_map(db: Session = Depends(get_db)):
-    return AdminService.get_live_map(db)
+    """How busy each department is, worked out from the people waiting"""
+    return {"departments": queue_service.departments(db)}
 
 
 @router.get("/departments")
@@ -56,16 +68,38 @@ def get_departments(db: Session = Depends(get_db)):
     return AdminService.get_departments(db)
 
 
-@router.post("/patients", status_code=201, dependencies=create_accounts)
+@router.post("/patients", status_code=201, dependencies=administration_only)
 def create_patient(payload: NewPatient, db: Session = Depends(get_db)):
     account = account_service.create_patient(db, payload)
     return {"message": f"Patient account created for {account.patient.name}", "username": account.username}
 
 
-@router.post("/doctors", status_code=201, dependencies=create_accounts)
+@router.post("/doctors", status_code=201, dependencies=administration_only)
 def create_doctor(payload: NewDoctor, db: Session = Depends(get_db)):
     account = account_service.create_doctor(db, payload)
     return {"message": f"Doctor account created for {account.doctor.name}", "username": account.username}
+
+
+@router.get("/signups", dependencies=administration_only)
+def get_signups(db: Session = Depends(get_db)):
+    """Patients who signed up and cannot sign in until somebody approves them"""
+    return {"signups": account_service.list_waiting(db)}
+
+
+@router.post("/signups/{account_id}/approve", dependencies=administration_only)
+def approve_signup(account_id: int, db: Session = Depends(get_db)):
+    return {"message": f"{account_service.approve(db, account_id)} can sign in now"}
+
+
+@router.post("/signups/{account_id}/decline", dependencies=administration_only)
+def decline_signup(account_id: int, db: Session = Depends(get_db)):
+    return {"message": f"The profile of {account_service.decline(db, account_id)} was deleted"}
+
+
+@router.get("/access-log", dependencies=administration_only)
+def get_access_log(search: SearchText = None, refused_only: bool = False, db: Session = Depends(get_db)):
+    """Which doctor used which patient's record, newest first"""
+    return access_log.latest(db, search, refused_only)
 
 
 @router.get("/medicine-inventory", dependencies=pharmacy_only)
@@ -89,10 +123,10 @@ def send_chat_message(
 
 # --- Emergency endpoints: simulated data for demonstration, not connected to real systems ---
 
-@router.get("/emergency/alerts")
+@operations.get("/emergency/alerts")
 def get_emergency_alerts():
     """Return mock active emergency alerts for the dashboard"""
-    now = datetime.utcnow().isoformat()
+    now = datetime.utcnow().isoformat() + "Z"  # without the Z, browsers read it as local time
     return {
         "alerts": [
             {
@@ -130,7 +164,7 @@ def get_emergency_alerts():
     }
 
 
-@router.get("/emergency/protocols")
+@operations.get("/emergency/protocols")
 def get_emergency_protocols():
     """Return emergency protocol definitions"""
     return {
@@ -173,7 +207,7 @@ def get_emergency_protocols():
     }
 
 
-@router.get("/emergency/contacts")
+@operations.get("/emergency/contacts")
 def get_emergency_contacts():
     """Return emergency contact list"""
     return {
@@ -210,7 +244,7 @@ def get_emergency_contacts():
     }
 
 
-@router.get("/emergency/incidents")
+@operations.get("/emergency/incidents")
 def get_emergency_incidents():
     """Return recent emergency incidents log"""
     return {
@@ -246,11 +280,14 @@ def get_emergency_incidents():
     }
 
 
-@router.get("/emergency/predictions")
+@operations.get("/emergency/predictions")
 def get_emergency_predictions():
     return {"simulated": True, "predictions": PredictiveEmergencyService.generate_mock_vitals()}
 
 
-@router.post("/emergency/predictions/{patient_id}/acknowledge")
+@operations.post("/emergency/predictions/{patient_id}/acknowledge")
 def acknowledge_emergency_prediction(patient_id: int):
     return PredictiveEmergencyService.acknowledge_alert(patient_id)
+
+
+router.include_router(operations)  # last, when all its endpoints exist

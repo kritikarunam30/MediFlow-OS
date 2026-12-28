@@ -1,42 +1,68 @@
 # MediFlow OS
 
-A hospital management demo with separate workspaces for admins, doctors and patients: appointments, a waiting queue, consultation notes and an AI-assisted scribe.
+A hospital management app with separate workspaces for admins, doctors and patients: appointments, a waiting queue, consultation notes and an AI-assisted scribe.
 
-This is a demonstration project. It uses fictional data only, makes no claim of regulatory compliance and is not for real medical use.
+This is a portfolio project. It uses fictional data only, makes no claim of regulatory compliance and is not for real medical use.
+
+## Sign in
+
+Everybody uses the same sign-in page, and the account decides which workspace opens. All of these accounts have the password `mediflow-2026`:
+
+| Username | Who | What to look at |
+|---|---|---|
+| `dr.meera` | Dr. Meera Krishnan, Cardiology | Today's visits, patient records, MediFlow Assistant, follow-ups, AI Scribe |
+| `lakshmi` | Lakshmi Narayanan, patient | Upcoming visits, booking, health report |
+| `admin.main` | Administration | New sign-ups to approve, creating accounts, access log, queue, forecast, emergency page |
+| `admin.pharmacy` | Pharmacy | Medicines to reorder, medicine list, department chat |
+
+The same password also opens the doctors `dr.arvind` (Orthopaedics), `dr.farah` (Paediatrics) and `dr.rohan` (General Medicine), the admins `admin.radiology` and `admin.ward`, and the other seven patients below.
+
+New patients can create a profile, but they cannot sign in until `admin.main` approves it under **Approvals**. Declining deletes the profile.
+
+These sign-in details are public on purpose, because every person and record is invented. Visitors share the accounts and see each other's changes. A nightly job puts the original data back, which also deletes new sign-ups. Please do not enter real medical details.
+
+## The data
+
+[backend/scripts/seed.py](backend/scripts/seed.py) creates it. Dates count from the day it runs, so there is always a visit today.
+
+| Patient | Username | Doctor | Condition | Past visits |
+|---|---|---|---|---|
+| Lakshmi Narayanan, 62 | `lakshmi` | Dr. Meera Krishnan | Hypertension | 12 over three years |
+| Imran Qureshi, 55 | `imran` | Dr. Meera Krishnan | Raised cholesterol | 12 over three years |
+| Kavya Subramaniam, 31 | `kavya` | Dr. Arvind Reddy | Ankle sprain | 3 |
+| Harish Patil, 68 | `harish` | Dr. Arvind Reddy | Knee osteoarthritis | 3 |
+| Ananya Bose, 9 | `ananya` | Dr. Farah Siddiqui | Mild asthma | 3 |
+| Vihaan Chatterjee, 7 | `vihaan` | Dr. Farah Siddiqui | Iron deficiency | 3 |
+| Sunita Jadhav, 47 | `sunita` | Dr. Rohan Deshmukh | Type 2 diabetes | 3 |
+| Joseph Fernandes, 38 | `joseph` | Dr. Rohan Deshmukh | Seasonal allergy | 3 |
+
+Each past visit has a note, a test result and a prescription. Everyone except Imran has a visit booked, so the follow-up agent has one to prepare. There are also six departments and three chat messages. Lakshmi, Kavya, Ananya and Sunita have a visit today, so the front desk can check them in.
 
 ## What works
 
-**Patients** sign up, book, reschedule and cancel appointments, and view their health report.
+**Patients** sign up and, once an admin has approved them, book, reschedule and cancel appointments, and view their health report.
 
-**Doctors** see a calendar and the records of patients who have an appointment with them, update appointment status, and use the AI Scribe.
+**Doctors** see a calendar, who has checked in, and the records of patients who have an appointment with them. A record shows test results as a chart over time.
+
+**An approved note updates the record.** With the note, the doctor can prescribe or stop medicines and add diagnoses and test results, and the visit is completed. The patient's medicine list, health report and charts change at once. Everything is saved together or not at all.
+
+**Allergy warnings** appear while the doctor writes. If a medicine clashes with an allergy on file, the note can be saved only with a reason, which is kept with the prescription. The server checks this too. It uses fixed rules, not AI.
 
 **MediFlow Assistant** answers a doctor's question about one patient, such as "What changed since the last visit?" Every statement links to the visit note, test result or medicine it came from. If the records do not contain the answer, it says so. It gives no diagnosis or treatment advice.
 
 **Prepare a follow-up** is a small AI agent. It reads the doctor's latest notes, checks booked visits and free times, and drafts a visit and a message to the patient, showing each step. The doctor can edit, approve or discard the draft. Nothing is booked before approval, and messages are simulated and never sent.
 
-**Admins** manage the waiting queue, chat between departments and view a demand forecast. Creating accounts is limited to the Administration department, and the medicine list to Pharmacy.
+**Admins** check patients in for today's visits, manage the waiting queue, chat between departments and view a demand forecast that says in three lines why the numbers go up or down. Waiting times and department load are worked out from the people waiting. Approving sign-ups, creating accounts and the access log are limited to the Administration department. Pharmacy sees the medicine list and the chat, but not the queue, forecast, department load or emergency page. The server enforces this, not only the menu.
 
-**AI Scribe** drafts SOAP notes from typed text, an uploaded audio file or a recording. The recording is transcribed after it is stopped. Notes are saved to the patient's record only after the doctor reviews and approves them. If no AI provider is available, it opens a blank template and says so.
-
-## Demo mode
-
-With `DEMO_MODE=true` the app shows a "Demo: fictional data" label on every page and offers one-click sign-in as a doctor, a patient, an Administration admin or a Pharmacy admin. No password is needed.
-
-- Demo visitors get the normal limits of their role. In addition, the demo admin cannot create accounts, and WhatsApp stays off.
-- An Administration admin can reset the data from the label at the top. A reset signs everyone out.
-- An empty database is filled on the first demo sign-in, and data from an earlier day is rebuilt, so the calendar always has appointments.
-
-Rebuilding deletes everything in the database, so never use demo mode with real data.
+**AI Scribe** drafts SOAP notes from typed text or a recording. The doctor finds the patient by typing part of the name. The recording is transcribed after it is stopped. Notes are saved to the patient's record only after the doctor reviews and approves them. If no AI provider is available, it opens a blank template and says so.
 
 ## What is simulated
 
 These screens are labelled in the app:
 
 - Emergency alerts, contacts, incidents and vitals are sample data. Risk scores come from fixed rules, and nobody is contacted.
-- The surge forecast is a real Prophet time-series model trained on generated patient counts, not hospital data.
+- The surge forecast is a real Prophet time-series model trained on generated patient counts, not hospital data. The numbers in its explanation come from the model. The causes, such as clinics closing at the weekend, are general knowledge added to them.
 - The medicine list is a fixed sample.
-
-Department patient counts and wait times come from the seed script.
 
 ## How the assistant works
 
@@ -81,8 +107,9 @@ cd backend
 python -m venv venv
 source venv/bin/activate        # Windows: venv\Scripts\activate
 pip install -r requirements.txt
-cp .env.example .env            # turns on demo mode; add AI keys if you have them
+cp .env.example .env            # add AI keys if you have them
 alembic upgrade head            # create the tables
+python scripts/seed.py          # add the fictional people and records
 uvicorn main:app --reload
 ```
 
@@ -92,31 +119,62 @@ npm ci
 npm run dev
 ```
 
-Open http://localhost:5173 and choose a demo account. The API reference is at http://localhost:8000/docs.
+Open http://localhost:5173 and [sign in](#sign-in). The API reference is at http://localhost:8000/docs.
 
-To use passwords instead, set `DEMO_MODE=false` and run `python scripts/seed.py`, which adds the fictional data and prints the usernames and password. Add `--reset` to start over.
+`python scripts/seed.py --reset` puts the original data back and moves the visits to today. It deletes every change, and refuses to touch a database that holds other people.
+
+## Settings
+
+The API reads these from the environment or from `backend/.env`. [backend/.env.example](backend/.env.example) explains each one. Never commit the real file.
+
+| Variable | Needed | What it does |
+|---|---|---|
+| `ENVIRONMENT` | In production | `production` makes the API refuse to start without the next two |
+| `SECRET_KEY` | In production | Signs sign-in tokens, 32 characters or more. Changing it signs everyone out |
+| `DATABASE_URL` | In production | Postgres address. Empty means a local SQLite file |
+| `CORS_ORIGINS` | In production | Address of the website, so that browsers let it use the API |
+| `CLIENT_IP_HEADER` | Behind a proxy | Header with the visitor's real address, for the sign-in limits |
+| `GEMINI_API_KEYS` | For AI | Notes, assistant and follow-up agent. Separate several keys with commas |
+| `GROQ_API_KEY` | For AI | Turns recordings into text |
+| `AI_DAILY_LIMIT`, `AI_DAILY_BUDGET_USD` | No | Most AI requests a day (200) and Gemini's estimated daily cost ($0.50) |
+| `APP_TIMEZONE`, `TOKEN_HOURS` | No | Hospital time (`Asia/Kolkata`) and length of a sign-in (8 hours) |
+| `SEED_PASSWORD` | No | Password of the fictional accounts, `mediflow-2026` in the example file. Empty means a random one |
+| `WHATSAPP_ENABLED`, `WHATSAPP_WEBHOOK_URL`, `TWILIO_*` | No | WhatsApp messages. Also needs `pip install -r requirements-whatsapp.txt` |
+
+The website has one setting, `VITE_API_URL`: the address of the API, read when it is built. It ends up in the page, so it is not a place for secrets.
 
 ## Tests
 
 ```bash
 cd backend && pip install -r requirements-dev.txt && ruff check . && pytest
 cd frontend && npm run lint && npm test && npm run build
+cd frontend && npx playwright install chromium && npm run test:browser
 ```
 
 Backend tests use a temporary SQLite database. Set `TEST_DATABASE_URL` to an empty Postgres database with pgvector available to run them there. No test calls a real AI service.
 
-`python scripts/check_live.py <api address>` checks a running demo from the outside. GitHub Actions also builds and starts the API the way the live server does and runs this check on it.
+The last line runs two journeys in a real browser, against the real build and its own temporary database: a new patient from sign-up to the finished health report, and today's patient from check-in to an empty queue. It needs the Python environment to be active.
+
+`python scripts/check_live.py <api address>` checks a running server from the outside. GitHub Actions also builds and starts the API the way the live server does and runs this check on it.
 
 ## Deploy
 
 [docs/DEPLOY.md](docs/DEPLOY.md) has the steps, costs and cold-start times for Render and Neon. [render.yaml](render.yaml) holds the configuration.
 
+If a new version is broken, use **Rollback** next to the last good deploy on Render's **Deploys** page, then undo the change in Git. The database is not rolled back. [The full steps](docs/DEPLOY.md#rolling-back) cover both, and older versions.
+
+## Logs
+
+The API writes one line per request with the time, a request ID, the path, the status and the duration, but no visitor addresses or search terms. When something breaks, the visitor sees that ID as a reference. Search the log for it to find the error.
+
 ## Access rules
 
 - Passwords are hashed with scrypt, and login returns a signed token that lasts 8 hours.
+- Somebody who signs up gets no token until an admin approves the profile. Ten wrong passwords lock a username for five minutes.
 - The server takes the user's identity from the token, never from an ID sent by the browser, and checks the role on every request.
 - A doctor can open only the records of patients with a non-cancelled appointment with them.
-- A unique database index stops two people from booking the same slot.
+- A unique database index stops two people from booking the same slot, and another stops a second note or check-in for the same visit.
+- The access log has a line for each time a doctor opened a record, asked the assistant about it, prepared or approved a follow-up, saved a note, or was refused. The line is written before the record is shown. It holds no medical details, and no endpoint changes or deletes it.
 
 ## Known limitations
 
@@ -124,7 +182,11 @@ Backend tests use a temporary SQLite database. Set `TEST_DATABASE_URL` to an emp
 - The follow-up agent understands times written like "in three months", "after ten days" or "next week". For other wording, the doctor chooses the date.
 - The assistant can still leave something out or word it badly. The evaluation is small and uses fictional notes.
 - On Google's free tier, Google may use what is sent to improve its products. Use fictional data only.
-- Demo visitors share the same accounts, so they see each other's changes until the next reset.
+- The allergy check knows seven common medicine families and medicines named on the allergy list. It misses other brands and rarer medicines, and does not check doses or how two medicines act together.
+- A medicine stays on the patient's list until a doctor stops it or changes the dose, even if it was prescribed for five days.
+- The doctor's dashboard shows a short summary of each of their own patients. The access log does not count this as opening a record.
+- Visitors share the published accounts, so they see each other's changes until the nightly restore. Anyone can also block a published username for a few minutes with wrong passwords.
+- A patient is not told when their profile is approved, because the app sends no email. They have to try again.
 - Signing out clears the token from the browser. There is no server-side revocation or password reset.
 - Speech recognition can invent words when a recording is silent or unclear, so transcripts need checking.
 - WhatsApp support is off by default because it messages real phones.

@@ -1,7 +1,7 @@
 """Small in-memory rate limiter.
 
 Counts live in this process, so limits reset on restart and are not shared between
-several server instances. That is enough for a single-instance demo; a larger
+several server instances. That is enough for a single instance; a larger
 deployment would keep the counters in Redis.
 """
 
@@ -39,6 +39,12 @@ class RateLimiter:
                 raise HTTPException(429, self.message, headers={"Retry-After": str(self.seconds)})
             hits.append(now)
 
+    def undo(self, key: str) -> None:
+        """Take back the last hit, for limits that count failures only."""
+        with self._lock:
+            if self._hits.get(key):
+                self._hits[key].pop()
+
     def reset(self) -> None:
         with self._lock:
             self._hits.clear()
@@ -47,12 +53,10 @@ class RateLimiter:
 login_by_ip = RateLimiter(20, 60, "Too many sign-in attempts. Try again in a minute.")
 login_by_user = RateLimiter(10, 300, "Too many sign-in attempts. Try again in a few minutes.")
 signup_by_ip = RateLimiter(5, 600, "Too many sign-ups from this address. Try again later.")
-demo_by_ip = RateLimiter(20, 60, "Too many demo sign-ins. Try again in a minute.")
-demo_reset = RateLimiter(5, 600, "The demo was reset several times recently. Try again in a few minutes.")
 ai_by_user = RateLimiter(10, 60, "Too many AI requests. Try again in a minute.")
 ai_total = RateLimiter(config.ai_daily_limit, 86_400, "The daily AI limit has been reached.")
 
-ALL_LIMITERS = [login_by_ip, login_by_user, signup_by_ip, demo_by_ip, demo_reset, ai_by_user, ai_total]
+ALL_LIMITERS = [login_by_ip, login_by_user, signup_by_ip, ai_by_user, ai_total]
 
 
 def client_ip(request: Request) -> str:

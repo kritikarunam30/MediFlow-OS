@@ -4,7 +4,7 @@ from fastapi.routing import APIRoute
 from database.models import Appointment, Doctor, Patient
 from main import app
 
-PUBLIC = {"/", "/live", "/health", "/api/auth/login", "/api/auth/signup", "/api/demo", "/api/demo/login"}
+PUBLIC = {"/", "/live", "/health", "/api/auth/login", "/api/auth/signup"}
 
 
 def api_routes():
@@ -25,7 +25,7 @@ def api_routes():
 def call(client, method, path):
     return client.request(method, path.replace("{", "").replace("}", "").replace("_id", "").replace(
         "appointment/appointment", "appointment/1").replace("appointments/appointment", "appointments/1").replace("follow-ups/follow_up", "follow-ups/1").replace(
-        "queue/entry", "queue/1").replace("predictions/patient", "predictions/1"))
+        "queue/entry", "queue/1").replace("signups/account", "signups/1").replace("predictions/patient", "predictions/1"))
 
 
 def test_route_list_is_not_empty():
@@ -104,6 +104,20 @@ def test_admin_departments_are_enforced_by_the_server(sign_in):
     assert main.get("/api/admin/medicine-inventory").status_code == 403
     doctor["department_id"] = main.get("/api/admin/departments").json()["departments"][0]["id"]
     assert main.post("/api/admin/doctors", json=doctor).status_code == 201
+
+
+def test_pharmacy_sees_medicines_but_does_not_run_the_hospital(sign_in):
+    pharmacy, ward = sign_in("admin.pharmacy"), sign_in("admin.ward")
+    for page in ("stats", "queue", "live-map", "surge-forecast", "emergency/alerts", "emergency/protocols",
+                 "emergency/contacts", "emergency/incidents", "emergency/predictions"):
+        assert pharmacy.get(f"/api/admin/{page}").status_code == 403, page
+    for page in ("stats", "queue", "live-map", "emergency/alerts"):
+        assert ward.get(f"/api/admin/{page}").status_code == 200, page
+    for page, body in {"queue/check-in": {"appointment_id": 1}, "queue/1/done": None,
+                       "surge-forecast/custom": {"days": 7}, "emergency/predictions/101/acknowledge": None}.items():
+        assert pharmacy.post(f"/api/admin/{page}", json=body).status_code == 403, page
+    assert pharmacy.get("/api/admin/medicine-inventory").status_code == 200
+    assert pharmacy.get("/api/admin/chat/all").status_code == 200
 
 
 def test_chat_sender_comes_from_the_login(sign_in):

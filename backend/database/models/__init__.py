@@ -16,6 +16,7 @@ from .account import Account
 from .note_chunk import NoteChunk
 from .ai_usage import AIUsage
 from .follow_up import FollowUp
+from .access_log import AccessLog
 
 __all__ = [
     "Department",
@@ -36,4 +37,5 @@ __all__ = [
     "NoteChunk",
     "AIUsage",
     "FollowUp",
+    "AccessLog",
 ]

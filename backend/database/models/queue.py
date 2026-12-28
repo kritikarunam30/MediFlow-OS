@@ -2,47 +2,36 @@
 Queue model for MediFlow OS
 """
 
-from sqlalchemy import Column, Integer, String, DateTime, ForeignKey
+from sqlalchemy import Column, DateTime, ForeignKey, Integer, String
 from sqlalchemy.orm import relationship
 from datetime import datetime
+
+import clock
 from database.connection import Base
 
 
 class QueueEntry(Base):
     """
-    QueueEntry model representing patients in queue
+    Somebody who has checked in for a visit and is waiting for the doctor
     """
     __tablename__ = "queue_entries"
 
     id = Column(Integer, primary_key=True, index=True)
     patient_id = Column(Integer, ForeignKey("patients.id"), nullable=False, index=True)
     department_id = Column(Integer, ForeignKey("departments.id"), nullable=False, index=True)
+    # Unique, so two people at the front desk cannot check in the same visit twice.
+    appointment_id = Column(Integer, ForeignKey("appointments.id", ondelete="CASCADE"), unique=True, index=True)
     token_number = Column(String, unique=True, nullable=False, index=True)
-    wait_time_minutes = Column(Integer, default=0)
-    status = Column(String, default="Waiting")  # Waiting, In Consultation, Done, Cancelled
+    # Waiting, Done (the front desk said so) or Seen (the doctor completed the visit)
+    status = Column(String, default="Waiting")
     priority = Column(Integer, default=0)  # Higher number = higher priority
-    joined_at = Column(DateTime, default=datetime.utcnow, index=True)
+    joined_at = Column(DateTime, default=clock.now, index=True)  # hospital time, like the visits
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
     # Relationships
     patient = relationship("Patient", back_populates="queue_entries")
     department = relationship("Department", back_populates="queue_entries")
+    appointment = relationship("Appointment")
 
     def __repr__(self):
         return f"<QueueEntry(id={self.id}, token='{self.token_number}', patient='{self.patient.name if self.patient else None}', status='{self.status}')>"
-
-    def to_dict(self):
-        """Convert model to dictionary"""
-        return {
-            "id": self.id,
-            "name": self.patient.name if self.patient else None,
-            "patient_id": self.patient_id,
-            "token": self.token_number,
-            "department": self.department.name if self.department else None,
-            "department_id": self.department_id,
-            "wait_time_min": self.wait_time_minutes,
-            "status": self.status,
-            "priority": self.priority,
-            "joined_at": self.joined_at.isoformat() if self.joined_at else None,
-            "updated_at": self.updated_at.isoformat() if self.updated_at else None,
-        }

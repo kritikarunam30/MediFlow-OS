@@ -1,4 +1,4 @@
-# Both halves of the live demo on Render. Steps and costs: docs/DEPLOY.md
+# Both halves of the live site on Render. Steps and costs: docs/DEPLOY.md
 #
 # The two addresses below assume the names are free. If Render adds letters to a name,
 # change CORS_ORIGINS and VITE_API_URL to the real addresses and deploy again.
@@ -25,8 +25,6 @@ services:
         value: 3.11.9
       - key: ENVIRONMENT
         value: production
-      - key: DEMO_MODE
-        value: "true"
       - key: SECRET_KEY
         generateValue: true
       - key: CORS_ORIGINS

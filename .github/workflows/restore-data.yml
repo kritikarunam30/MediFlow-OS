@@ -1,0 +1,47 @@
+# Puts the original fictional data back into the live database every night, because the sign-in
+# details are public (see README.md) and because today's visits are only for today.
+# It deletes every change and sign-up made since the last run.
+#
+# Needs one repository secret, DATABASE_URL. Without it the job does nothing.
+# To run it by hand: Actions > Restore the data > Run workflow.
+name: Restore the data
+
+on:
+  schedule:
+    - cron: "30 20 * * *" # 2:00 in India
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: restore-data
+
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      SEED_PASSWORD: mediflow-2026 # public on purpose, the same as in README.md
+    steps:
+      - name: Look for the database address
+        id: setup
+        working-directory: .
+        run: |
+          if [ -n "$DATABASE_URL" ]; then echo "ready=yes" >> "$GITHUB_OUTPUT"
+          else echo "::notice::DATABASE_URL is not set, so there is nothing to restore"; fi
+      - if: steps.setup.outputs.ready
+        uses: actions/checkout@v4
+      - if: steps.setup.outputs.ready
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - if: steps.setup.outputs.ready
+        run: pip install -r requirements.txt
+      - if: steps.setup.outputs.ready
+        run: python scripts/seed.py --reset

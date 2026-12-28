@@ -1,21 +1,18 @@
-const StatCard = ({ label, value, icon: Icon, accent = "text-primary-container" }) => {
-  return (
-    <div className="glass-panel rounded-xl p-4 glow-hover transition-all duration-300 cursor-default">
-      <div className="flex items-center justify-between">
-        <div>
-          <p className="font-data-label text-xs text-on-surface-variant uppercase tracking-wider">
-            {label}
-          </p>
-          <p className="font-metric-xl text-3xl font-bold text-primary mt-2">
-            {value}
-          </p>
-        </div>
-        <div className={`h-12 w-12 rounded-xl bg-surface-variant flex items-center justify-center ${accent}`}>
-          <Icon className="h-6 w-6" />
-        </div>
-      </div>
-    </div>
-  );
-};
+import { ChevronRight } from "lucide-react";
+import { Link } from "react-router-dom";
+
+/** One number. With `to`, the whole card opens the page behind it. */
+const StatCard = ({ label, value, to, linkText }) => (
+  <div className="group relative rounded-xl border border-line bg-white p-4 sm:p-5">
+    <p className="text-sm text-ink-muted">{label}</p>
+    <p className="mt-1 font-display text-3xl font-semibold tabular-nums">{value}</p>
+    {to && (
+      <Link to={to} className="mt-2 inline-flex items-center gap-1 text-sm font-semibold text-brand after:absolute after:inset-0 group-hover:underline">
+        {linkText}
+        <ChevronRight aria-hidden="true" className="h-4 w-4" />
+      </Link>
+    )}
+  </div>
+);
 
 export default StatCard;

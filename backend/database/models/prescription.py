@@ -62,6 +62,9 @@ class PrescriptionItem(Base):
     frequency = Column(String)
     duration = Column(String)
     instructions = Column(Text)
+    # Both are set only if the medicine clashed with an allergy on file and the doctor went ahead.
+    allergy_warning = Column(Text)
+    allergy_reason = Column(Text)
     created_at = Column(DateTime, default=datetime.utcnow)
 
     # Relationships
@@ -79,4 +82,6 @@ class PrescriptionItem(Base):
             "frequency": self.frequency,
             "duration": self.duration,
             "instructions": self.instructions,
+            "allergy_warning": self.allergy_warning,
+            "allergy_reason": self.allergy_reason,
         }

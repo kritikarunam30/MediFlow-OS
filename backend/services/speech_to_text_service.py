@@ -25,17 +25,10 @@ class SpeechToTextService:
             raise ValueError("No speech-to-text key is configured")
         self._client = OpenAI(api_key=key, base_url=url, timeout=TIMEOUT_SECONDS, max_retries=1)
 
-    def transcribe_file(self, path: str) -> str:
-        with open(path, "rb") as audio:
-            return self._transcribe(audio)
-
     def transcribe_recording(self, audio: bytes) -> str:
         """Transcribe a WebM recording made in the browser."""
         file = io.BytesIO(audio)
         file.name = "audio.webm"  # the provider reads the format from the name
-        return self._transcribe(file)
-
-    def _transcribe(self, file) -> str:
         result = self._client.audio.transcriptions.create(model=MODEL, file=file)
         return (result.text or "").strip()
 

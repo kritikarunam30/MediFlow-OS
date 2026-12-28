@@ -1,11 +1,14 @@
 """Validated request bodies."""
 
+import re
 from datetime import date
 from typing import Annotated, Literal, Optional
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints, field_validator
 
 import clock
+
+_SOAP_HEADING = re.compile(r"\b(subjective|objective|assessment|plan)\s*:", re.IGNORECASE)
 
 
 def _blank_to_none(value):
@@ -40,10 +43,6 @@ class Body(BaseModel):
 class LoginRequest(Body):
     username: Annotated[str, StringConstraints(max_length=120)]
     password: Annotated[str, StringConstraints(max_length=128)]
-
-
-class DemoLogin(Body):
-    username: Annotated[str, StringConstraints(max_length=120)]
 
 
 class NewPatient(Body):
@@ -114,13 +113,42 @@ class PrescribedMedication(Body):
     frequency: optional_text(200) = None
     duration: optional_text(200) = None
     instructions: optional_text(1000) = None
+    # Needed if the medicine clashes with an allergy on file.
+    allergy_reason: optional_text(500) = None
+
+
+class CheckMedicines(Body):
+    names: Annotated[list[text(200)], Field(max_length=30)]
+
+
+class NewResult(Body):
+    name: text(100)
+    value: text(40)
+    unit: optional_text(20) = None
 
 
 class SaveConsultation(Body):
     patient_id: int
+    # The visit this note is about. Saving the note completes it.
+    appointment_id: Optional[int] = None
     soap_notes: text(20_000)
     transcript: optional_text(20_000) = None
     medications: Annotated[list[PrescribedMedication], Field(max_length=30)] = []
+    stopped_medications: Annotated[list[int], Field(max_length=50)] = []
+    diagnoses: Annotated[list[text(200)], Field(max_length=10)] = []
+    results: Annotated[list[NewResult], Field(max_length=20)] = []
+
+    @field_validator("soap_notes")
+    @classmethod
+    def more_than_headings(cls, value: str) -> str:
+        """The blank form already holds the four headings, so they do not count as a note."""
+        if not re.search(r"\w", _SOAP_HEADING.sub("", value)):
+            raise ValueError("Write something in the note")
+        return value
+
+
+class CheckIn(Body):
+    appointment_id: int
 
 
 class ChatMessage(Body):

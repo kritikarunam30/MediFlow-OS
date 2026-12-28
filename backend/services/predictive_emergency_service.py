@@ -1,4 +1,4 @@
-"""Simulated vitals scored by fixed rules. This is a demonstration, not a model or a clinical tool."""
+"""Simulated vitals scored by fixed rules. Not a model or a clinical tool."""
 
 import random
 from datetime import datetime, timedelta
@@ -95,7 +95,3 @@ class PredictiveEmergencyService:
     def acknowledge_alert(patient_id: int):
         PredictiveEmergencyService._acknowledged_alerts.add(patient_id)
         return {"success": True, "message": "Alert acknowledged"}
-
-    @staticmethod
-    def reset():
-        PredictiveEmergencyService._acknowledged_alerts.clear()

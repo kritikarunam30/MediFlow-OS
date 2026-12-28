@@ -38,3 +38,7 @@ Thumbs.db
 *.db
 *.sqlite3
 .ruff_cache/
+
+# Browser tests
+frontend/test-results/
+frontend/playwright-report/

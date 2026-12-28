@@ -2,7 +2,7 @@
 
 import logging
 import time
-from datetime import date, datetime
+from datetime import date, datetime, time as day_time, timedelta
 from typing import Dict
 
 from fastapi import HTTPException
@@ -14,10 +14,9 @@ import clock
 from config import config
 from crud import appointment as appt_crud
 from database.models import (
-    Appointment, Consultation, Doctor, MedicalRecord, Medication, Patient, Prescription, PrescriptionItem,
+    Appointment, Consultation, Doctor, LabResult, MedicalRecord, Medication, Patient, Prescription,
 )
-from schemas import SaveConsultation
-from services import ai_usage
+from services import access_log, ai_usage, queue_service
 from services.gemini import Usage
 
 logger = logging.getLogger(__name__)
@@ -38,6 +37,10 @@ class DoctorService:
             Patient.id == patient_id, Patient.id.in_(DoctorService.patient_ids_for(db, doctor.id))
         ).first()
         if not patient:
+            other = db.get(Patient, patient_id)
+            if other:
+                access_log.record(db, doctor, other, access_log.REFUSED, allowed=False)
+            # The same answer in both cases, so that nobody can find out who is a patient here.
             raise HTTPException(404, "Patient not found")
         return patient
 
@@ -49,6 +52,18 @@ class DoctorService:
             Consultation.doctor_id == doctor_id,
             Consultation.patient_id.in_(DoctorService.patient_ids_for(db, doctor_id)),
         )
+
+    @staticmethod
+    def open_visits(db: Session, doctor_id: int, patient_id: int) -> list[Appointment]:
+        """Visits a note can still be written for: today's or earlier, not finished and without a note."""
+        tomorrow = datetime.combine(clock.today() + timedelta(days=1), day_time.min)
+        return db.query(Appointment).outerjoin(Consultation, Consultation.appointment_id == Appointment.id).filter(
+            Appointment.doctor_id == doctor_id,
+            Appointment.patient_id == patient_id,
+            Appointment.status.in_(["Scheduled", "In Progress"]),
+            Appointment.scheduled_time < tomorrow,
+            Consultation.id.is_(None),
+        ).order_by(Appointment.scheduled_time.desc()).all()
 
     @staticmethod
     def _build_patient_summary(db: Session, doctor_id: int):
@@ -113,8 +128,19 @@ class DoctorService:
                         "notes": upcoming_appt.notes,
                     } if upcoming_appt else None,
                     "existing_conditions": [record.diagnosis for record in medical_records[:5]],
+                    "open_visits": [
+                        {"id": a.id, "date": a.scheduled_time.strftime("%Y-%m-%d"), "time": a.scheduled_time.strftime("%I:%M %p")}
+                        for a in DoctorService.open_visits(db, doctor_id, patient.id)
+                    ],
+                    "tests": [
+                        {"name": name, "unit": unit}
+                        for name, unit in db.query(LabResult.test_name, LabResult.unit).filter(
+                            LabResult.patient_id == patient.id
+                        ).distinct().order_by(LabResult.test_name)
+                    ],
                     "current_medications": [
                         {
+                            "id": med.id,
                             "name": med.medication_name,
                             "dosage": med.dosage,
                             "started": med.started_date.isoformat() if med.started_date else None,
@@ -249,60 +275,15 @@ class DoctorService:
         return {"mode": "unavailable", "transcript": transcript, **draft_without_ai(transcript)}
 
     @staticmethod
-    def draft_notes_from_audio(db: Session, doctor: Doctor, patient: Patient, audio_path: str) -> Dict:
-        from services.speech_to_text_service import get_speech_service
-
-        if not config.is_speech_configured():
-            raise HTTPException(503, "Audio transcription is not set up. Type or paste the transcript instead.")
-        try:
-            transcript = get_speech_service().transcribe_file(audio_path)
-        except Exception:
-            logger.exception("Transcription failed")
-            raise HTTPException(502, "The recording could not be transcribed. Try again or type the transcript.")
-        if not transcript:
-            raise HTTPException(422, "No speech was found in the recording")
-        return DoctorService.draft_notes(db, doctor, patient, transcript)
-
-    @staticmethod
-    def save_consultation(db: Session, doctor: Doctor, payload: SaveConsultation) -> Dict:
-        patient = DoctorService.get_own_patient(db, doctor, payload.patient_id)
-        now = clock.now()
-        consultation = Consultation(
-            doctor_id=doctor.id,
-            patient_id=patient.id,
-            soap_notes=payload.soap_notes,
-            transcript=payload.transcript,
-            consultation_date=now,
-        )
-        if payload.medications:
-            consultation.prescription = Prescription(
-                doctor_id=doctor.id,
-                patient_id=patient.id,
-                prescribed_date=now,
-                items=[
-                    PrescriptionItem(
-                        medication_name=m.name,
-                        dosage=m.dosage,
-                        frequency=m.frequency,
-                        duration=m.duration,
-                        instructions=m.instructions,
-                    )
-                    for m in payload.medications
-                ],
-            )
-        db.add(consultation)
-        db.commit()
-        return {"message": f"Notes saved to {patient.name}'s record", "consultation_id": consultation.id}
-
-    @staticmethod
     def update_appointment_status(db: Session, doctor: Doctor, appointment_id: int, status: str) -> Dict:
         appointment = db.query(Appointment).filter(
             Appointment.id == appointment_id, Appointment.doctor_id == doctor.id
         ).first()
         if not appointment:
             raise HTTPException(404, "Appointment not found")
+        queue_service.follow_visit(db, appointment_id, status)
         try:
-            appointment = appt_crud.update_status(db, appointment_id, status)
+            appointment = appt_crud.update_status(db, appointment_id, status)  # commits both
         except IntegrityError:
             # Reopening a cancelled visit whose slot has since been booked
             db.rollback()
@@ -313,6 +294,7 @@ class DoctorService:
     def get_doctor_appointments_with_status(db: Session, doctor: Doctor) -> Dict:
         """Split appointments into active ones and history"""
         all_appointments = appt_crud.get_by_doctor(db, doctor.id)
+        waits = queue_service.waits_for_doctor(db, doctor.id)
         
         active_appointments = []
         completed_appointments = []
@@ -331,7 +313,8 @@ class DoctorService:
                 "complaint": appt.complaint,
                 "status": computed_status,
                 "db_status": appt.status,  # Original database status
-                "notes": appt.notes  # Doctor can see notes
+                "notes": appt.notes,  # Doctor can see notes
+                "waiting_min": waits.get(appt.id),  # None unless the patient has checked in and is waiting
             }
             
             if computed_status == "Active":

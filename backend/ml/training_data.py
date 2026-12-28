@@ -64,12 +64,6 @@ def generate_training_data() -> pd.DataFrame:
         })
     
     df = pd.DataFrame(data)
-    
-    print(f"Generated {len(df)} days of synthetic training data")
-    print(f"Date range: {df['ds'].min().strftime('%Y-%m-%d')} to {df['ds'].max().strftime('%Y-%m-%d')}")
-    print(f"Volume range: {df['y'].min()} to {df['y'].max()} patients/day")
-    print(f"Average volume: {df['y'].mean():.1f} patients/day")
-    
     return df
 
 
@@ -117,7 +111,4 @@ def generate_flu_spike_events() -> pd.DataFrame:
         })
     
     df = pd.DataFrame(flu_events)
-    spike_count = df['flu_spike'].sum()
-    print(f"Generated {spike_count} flu spike events in {len(df)} days")
-    
     return df
