@@ -2,7 +2,7 @@ from datetime import timedelta
 
 import pytest
 
-from database.models import AccessLog, Consultation, FollowUp, Patient
+from database.models import AccessLog, Account, Consultation, FollowUp, Patient
 
 
 @pytest.fixture
@@ -97,6 +97,7 @@ def test_searching_and_who_may_read(sign_in, log, ids):
 def test_a_line_outlives_the_patient(sign_in, log, ids, db):
     sign_in("dr.meera").get(f"/api/doctor/patients/{ids['Imran']}/record")
     assert db.query(Consultation).filter_by(patient_id=ids["Imran"]).count()
+    db.query(Account).filter_by(patient_id=ids["Imran"]).delete()  # first, because it points to the patient
     db.delete(db.get(Patient, ids["Imran"]))
     db.commit()
     assert lines(log())[0][1] == "Imran Qureshi"

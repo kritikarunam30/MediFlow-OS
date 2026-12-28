@@ -256,8 +256,14 @@ describe("AI Scribe", () => {
     expect(await screen.findByText(/AI is unavailable/)).toBeInTheDocument();
     expect(sent.some((r) => r.key === "POST /api/doctor/consultations")).toBe(false);
 
+    // Only a heading so far, which is not a note.
+    const save = screen.getByRole("button", { name: "Approve and save to record" });
+    expect(save).toBeDisabled();
+    expect(screen.getByText("To save, write something in the SOAP notes.")).toBeInTheDocument();
+
     await userEvent.type(screen.getByLabelText("SOAP notes"), " rest");
-    await userEvent.click(screen.getByRole("button", { name: "Approve and save to record" }));
+    expect(screen.queryByText("To save, write something in the SOAP notes.")).toBeNull();
+    await userEvent.click(save);
     expect(await screen.findByText("Notes saved to Asha Test's record")).toBeInTheDocument();
     await waitFor(() => {
       const saved = sent.find((r) => r.key === "POST /api/doctor/consultations");

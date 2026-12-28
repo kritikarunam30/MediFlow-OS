@@ -1,11 +1,14 @@
 """Validated request bodies."""
 
+import re
 from datetime import date
 from typing import Annotated, Literal, Optional
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints, field_validator
 
 import clock
+
+_SOAP_HEADING = re.compile(r"\b(subjective|objective|assessment|plan)\s*:", re.IGNORECASE)
 
 
 def _blank_to_none(value):
@@ -134,6 +137,14 @@ class SaveConsultation(Body):
     stopped_medications: Annotated[list[int], Field(max_length=50)] = []
     diagnoses: Annotated[list[text(200)], Field(max_length=10)] = []
     results: Annotated[list[NewResult], Field(max_length=20)] = []
+
+    @field_validator("soap_notes")
+    @classmethod
+    def more_than_headings(cls, value: str) -> str:
+        """The blank form already holds the four headings, so they do not count as a note."""
+        if not re.search(r"\w", _SOAP_HEADING.sub("", value)):
+            raise ValueError("Write something in the note")
+        return value
 
 
 class CheckIn(Body):

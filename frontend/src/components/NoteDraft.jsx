@@ -9,6 +9,8 @@ const DIAGNOSIS_FIELDS = [{ name: "name", label: "Diagnosis", maxLength: 200 }];
 
 const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const filled = (rows) => rows.filter((row) => row.name?.trim());
+/** The blank form already holds the four headings, so they do not count as a note. The server checks this too. */
+const isBlank = (notes) => !/[\p{L}\p{N}]/u.test(notes.replace(/\b(subjective|objective|assessment|plan)\s*:/gi, ""));
 const showVisit = (visit) => `${showDay(visit.date)}, ${showClock(visit.time)}`;
 
 /**
@@ -182,8 +184,9 @@ const NoteDraft = ({ draft, patient, visitId, locked, error, onSave, onDiscard }
 
       {error && <Alert tone="error" focus>{error}</Alert>}
       <div className="flex flex-wrap gap-3 border-t border-line pt-5">
-        <Button disabled={locked || !notes.trim() || unexplained.length > 0} onClick={save}>Approve and save to record</Button>
+        <Button disabled={locked || isBlank(notes) || unexplained.length > 0} onClick={save}>Approve and save to record</Button>
         <Button variant="secondary" disabled={locked} onClick={onDiscard}>Discard</Button>
+        {isBlank(notes) && <p className="w-full text-sm font-semibold text-red-800">To save, write something in the SOAP notes.</p>}
         {unexplained.length > 0 && (
           <p className="w-full text-sm font-semibold text-red-800">
             To save, give a reason for {unexplained.map((row) => row.name.trim()).join(" and ")}, or remove it.

@@ -4,6 +4,7 @@ import pytest
 
 import clock
 from database.models import Appointment, Consultation, Doctor, LabResult, MedicalRecord, Medication, Patient
+from services.medical_ai_service import draft_without_ai
 from tests.conftest import PASSWORD
 from tests.test_login import NEW_PATIENT
 
@@ -54,6 +55,19 @@ def test_an_approved_note_reaches_the_patient_and_the_record(sign_in, db, lakshm
     note = db.get(Consultation, r.json()["consultation_id"])
     assert note.appointment_id == visit["id"] and note.appointment.status == "Completed"
     assert summary(doctor, lakshmi)["open_visits"] == []
+
+
+def test_a_note_with_only_headings_is_refused(sign_in, db, lakshmi):
+    """The blank form that opens without AI must not complete a visit before the doctor writes in it."""
+    doctor, notes = sign_in("dr.meera"), db.query(Consultation).count()
+    visit = summary(doctor, lakshmi)["open_visits"][0]["id"]
+    blank = draft_without_ai("Headache is better.")["notes"]
+    for empty in (blank, "Subjective :\nobjective:\n- \n", "  \n"):
+        r = save(doctor, lakshmi, appointment_id=visit, soap_notes=empty, results=[{"name": "Weight", "value": "61"}])
+        assert r.status_code == 422, empty
+    assert db.query(Consultation).count() == notes
+    assert summary(doctor, lakshmi)["open_visits"][0]["id"] == visit
+    assert save(doctor, lakshmi, appointment_id=visit, soap_notes=f"{blank} rest").status_code == 201
 
 
 def test_a_new_patients_empty_report_fills_up(anonymous, sign_in, db):

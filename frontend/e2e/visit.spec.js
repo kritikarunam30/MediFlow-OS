@@ -128,6 +128,9 @@ test("today's patient checks in, is seen, and leaves the queue", async ({ browse
     await doctor.getByLabel("Test", { exact: true }).fill("Systolic BP");
     await doctor.getByLabel("value").fill("132");
     await expect(doctor.getByLabel("unit")).toHaveValue("mmHg");
+    // The blank form has only headings, and those are not a note.
+    await expect(doctor.getByRole("button", { name: "Approve and save to record" })).toBeDisabled();
+    await doctor.getByLabel("SOAP notes").fill("SUBJECTIVE:\nHeadache is better.\n\nPLAN:\nContinue the same medicine.");
     await doctor.getByRole("button", { name: "Approve and save to record" }).click();
     await expect(doctor.getByRole("status")).toContainText("Completed the visit");
   });
