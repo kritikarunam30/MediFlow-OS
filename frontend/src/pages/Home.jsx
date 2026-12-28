@@ -7,6 +7,7 @@ import phoneVisits from "../assets/home/phone-visits.webp";
 import queue from "../assets/home/queue.webp";
 import record from "../assets/home/record.webp";
 import scribe from "../assets/home/scribe.webp";
+import BuiltBy from "../components/BuiltBy.jsx";
 import Logo from "../components/Logo.jsx";
 import usePage from "../hooks/usePage.js";
 import useServer from "../hooks/useServer.js";
@@ -182,8 +183,9 @@ const Home = () => {
         </section>
       </main>
 
-      <footer className="flex flex-wrap justify-between gap-x-10 gap-y-3 border-t border-navy/15 px-[var(--edge)] py-7 text-sm text-ink-muted">
+      <footer className="flex flex-wrap items-center justify-between gap-x-10 gap-y-3 border-t border-navy/15 px-[var(--edge)] py-7 text-sm text-ink-muted">
         <p>MediFlow OS is a portfolio project. Every person and record in it is fictional.</p>
+        <BuiltBy />
         <a href={REPOSITORY} className="underline underline-offset-4 hover:text-navy">Source code on GitHub</a>
       </footer>
     </div>

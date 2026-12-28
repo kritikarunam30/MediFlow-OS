@@ -4,6 +4,7 @@ import { NavLink } from "react-router-dom";
 
 import { getAdminEmergencyAlerts } from "../api/index.js";
 import { AppContext } from "../context/AppContext.jsx";
+import BuiltBy from "./BuiltBy.jsx";
 import Logo from "./Logo.jsx";
 
 const ROLES = { admin: "Admin", doctor: "Doctor", patient: "Patient" };
@@ -44,7 +45,7 @@ const AppShell = ({ items, role, children }) => {
   };
 
   return (
-    <div className="min-h-screen md:flex">
+    <div className="flex min-h-screen flex-col md:flex-row">
       <aside
         aria-label="Workspace"
         onKeyDown={closeMenu}
@@ -92,9 +93,14 @@ const AppShell = ({ items, role, children }) => {
         </div>
       </aside>
 
-      <main id="content" tabIndex={-1} className="mx-auto w-full min-w-0 max-w-6xl flex-1 px-4 py-6 sm:px-8 sm:py-8">
-        {children}
-      </main>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <main id="content" tabIndex={-1} className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-8 sm:py-8">
+          {children}
+        </main>
+        <footer className="mx-auto w-full max-w-6xl px-4 pb-5 text-sm text-ink-muted sm:px-8 print:hidden">
+          <div className="border-t border-line pt-4"><BuiltBy /></div>
+        </footer>
+      </div>
     </div>
   );
 };
