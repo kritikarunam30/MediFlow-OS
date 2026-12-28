@@ -2,6 +2,8 @@
 
 A hospital management app with separate workspaces for admins, doctors and patients: appointments, a waiting queue, consultation notes and an AI-assisted scribe.
 
+**Live site: https://mediflow-os.onrender.com** ([sign-in details](#sign-in) are below). It runs on a free server that sleeps when nobody uses it, so the first sign-in can take about a minute.
+
 This is a portfolio project. It uses fictional data only, makes no claim of regulatory compliance and is not for real medical use.
 
 ## Sign in
