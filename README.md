@@ -155,11 +155,11 @@ Backend tests use a temporary SQLite database. Set `TEST_DATABASE_URL` to an emp
 
 The last line runs two journeys in a real browser, against the real build and its own temporary database: a new patient from sign-up to the finished health report, and today's patient from check-in to an empty queue. It needs the Python environment to be active.
 
-`python scripts/check_live.py <api address>` checks a running server from the outside. GitHub Actions also builds and starts the API the way the live server does and runs this check on it.
+`python scripts/check_live.py <api address>` checks a running server from the outside. GitHub Actions also builds the Docker image of the live server, starts it and runs this check on it.
 
 ## Deploy
 
-[docs/DEPLOY.md](docs/DEPLOY.md) has the steps, costs and cold-start times for Render and Neon. [render.yaml](render.yaml) holds the configuration.
+[docs/DEPLOY.md](docs/DEPLOY.md) has the steps, costs and cold-start times for Render and Neon. The API runs as a Docker image, built from [backend/Dockerfile](backend/Dockerfile). [render.yaml](render.yaml) holds the rest of the configuration.
 
 If a new version is broken, use **Rollback** next to the last good deploy on Render's **Deploys** page, then undo the change in Git. The database is not rolled back. [The full steps](docs/DEPLOY.md#rolling-back) cover both, and older versions.
 

@@ -6,25 +6,18 @@
 services:
   - type: web
     name: mediflow-os-api
-    runtime: python
+    runtime: docker # Render builds the image itself, from backend/Dockerfile
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
     region: singapore # nearest to India; put the database in Singapore too
     plan: free # sleeps after 15 quiet minutes. "0.5c-512mb" ($7 a month) stays awake
-    rootDir: backend
-    # Migrations run here, once per deploy. In the start command they would slow every wake-up.
-    buildCommand: pip install -r requirements.txt && alembic upgrade head
-    # One process: the request limits are kept in its memory. No proxy headers: Render tells uvicorn
-    # to believe X-Forwarded-For, which visitors can write themselves (see CLIENT_IP_HEADER).
-    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT --no-proxy-headers
+    # The image starts backend/start.py, which runs the migrations and then the API.
     healthCheckPath: /live
     autoDeployTrigger: checksPass # only commits that pass the tests
     buildFilter:
       paths: [backend/**, render.yaml]
       ignoredPaths: [backend/tests/**]
     envVars:
-      - key: PYTHON_VERSION
-        value: 3.11.9
-      - key: ENVIRONMENT
-        value: production
       - key: SECRET_KEY
         generateValue: true
       - key: CORS_ORIGINS
@@ -32,9 +25,6 @@ services:
       # Render sits behind Cloudflare, which always sets this header itself.
       - key: CLIENT_IP_HEADER
         value: CF-Connecting-IP
-      # The maths library reserves memory for every core it sees, and the plan has 512 MB.
-      - key: OPENBLAS_NUM_THREADS
-        value: "1"
       # Render asks for these three when you create the services. Never write them here.
       - key: DATABASE_URL
         sync: false
@@ -43,6 +33,7 @@ services:
       - key: GROQ_API_KEY
         sync: false
 
+  # Not in Docker: Render serves these files for free without a server that has to wake up.
   - type: web
     name: mediflow-os
     runtime: static

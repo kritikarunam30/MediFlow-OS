@@ -39,8 +39,8 @@ jobs:
         env:
           TEST_DATABASE_URL: ${{ matrix.database == 'postgres' && 'postgresql://postgres:ci-only@localhost:5432/postgres' || '' }}
 
-  # The live server's build and start commands from render.yaml, then every role and the
-  # main workflows from the outside. The free plan has 512 MB of memory.
+  # The Docker image that Render builds, with the 512 MB of memory of its free plan. Then every
+  # role and the main workflows from the outside.
   production:
     runs-on: ubuntu-latest
     services:
@@ -51,34 +51,36 @@ jobs:
         ports: ["5432:5432"]
         options: >-
           --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
-    defaults:
-      run:
-        working-directory: backend
     env:
-      ENVIRONMENT: production
       SECRET_KEY: ci-only-key-that-is-long-enough-to-sign
       DATABASE_URL: postgresql://postgres:ci-only@localhost:5432/postgres
       CORS_ORIGINS: https://site.example
-      OPENBLAS_NUM_THREADS: "1"
+      SEED_PASSWORD: mediflow-2026
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-          cache: pip
-          cache-dependency-path: backend/requirements*.txt
-      - run: pip install -r requirements.txt && alembic upgrade head
+      - run: docker build -t api backend
+      - name: Start it on an empty database
+        run: |
+          docker run -d --name api --network host --memory 512m --memory-swap 512m \
+            -e PORT=8000 -e SECRET_KEY -e DATABASE_URL -e CORS_ORIGINS api
+          curl --retry 60 --retry-delay 1 --retry-connrefused -sSf http://localhost:8000/live
       # As restore-data.yml does: first into an empty database, then over existing data.
-      - run: python scripts/seed.py --reset && python scripts/seed.py --reset
-        env:
-          ENVIRONMENT: development
-          SEED_PASSWORD: mediflow-2026
       - run: |
-          uvicorn main:app --host 0.0.0.0 --port 8000 --no-proxy-headers &
-          python scripts/check_live.py http://localhost:8000
-          peak=$(awk '/VmHWM/ {print int($2 / 1024)}' /proc/$!/status)
+          for run in 1 2; do
+            docker run --rm --network host -e ENVIRONMENT=development -e SECRET_KEY -e DATABASE_URL -e SEED_PASSWORD \
+              api python scripts/seed.py --reset
+          done
+      - run: |
+          docker run --rm --network host -e SEED_PASSWORD api python scripts/check_live.py http://localhost:8000
+          peak=$(docker exec api awk '/VmHWM/ {print int($2 / 1024)}' /proc/1/status)
           echo "Peak memory: $peak MB"
           test "$peak" -lt 450
+      - name: Start it again on the finished database, as after a wake-up
+        run: |
+          docker restart api
+          curl --retry 60 --retry-delay 1 --retry-connrefused -sSf http://localhost:8000/health
+      - if: always()
+        run: docker logs api
 
   frontend:
     runs-on: ubuntu-latest
